@@ -50,8 +50,8 @@ class Settings(BaseSettings):
 
     # Optional Groq LLM integration
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
-    GROQ_RAG_MODEL: str = os.getenv("GROQ_RAG_MODEL", "llama-3.3-70b-versatile")
-    GROQ_VISION_MODEL: str = os.getenv("GROQ_VISION_MODEL", "llama-3.2-11b-vision-preview")
+    GROQ_RAG_MODEL: str = os.getenv("GROQ_RAG_MODEL", "qwen/qwen3.8-27b")
+    GROQ_VISION_MODEL: str = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
