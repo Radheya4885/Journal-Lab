@@ -1294,6 +1294,76 @@ mark.matched-term {
   transform: translateY(-1px);
 }
 
+/* Provider source toggle (Local arXiv vs OpenAlex Live) */
+.source-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  flex-wrap: wrap;
+}
+
+.source-pill {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.source-pill:hover {
+  color: var(--ink);
+}
+
+.source-pill.active {
+  background: var(--white);
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+}
+
+.source-pill-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--blue-wash);
+  color: var(--blue);
+}
+
+.source-pill[data-source="openalex"].active .source-pill-sub {
+  background: #ECFDF5;
+  color: #047857;
+}
+
+.provider-badge.openalex {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  text-decoration: none;
+  background: #ECFDF5;
+  color: #047857;
+  border: 1px solid #A7F3D0;
+}
+
+.provider-badge.openalex:hover {
+  background: #D1FAE5;
+}
+
 .card-link.bibtex-btn {
   background: none;
   border: 1px solid #E2E6F2;

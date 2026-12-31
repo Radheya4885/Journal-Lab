@@ -14,8 +14,31 @@ const $ = (id) => document.getElementById(id);
 // State management
 let currentQuery = "";
 let currentDomain = "Auto";
+let currentSource = "local"; // "local" (4,900 arXiv hybrid) | "openalex" (live 250M+ OA)
 let currentResults = [];
 let toastTimer = null;
+
+function setSearchSource(source) {
+  currentSource = source === "openalex" ? "openalex" : "local";
+  const localBtn = $("sourceLocalBtn");
+  const oaBtn = $("sourceOpenAlexBtn");
+  if (localBtn) {
+    const active = currentSource === "local";
+    localBtn.classList.toggle("active", active);
+    localBtn.setAttribute("aria-checked", String(active));
+  }
+  if (oaBtn) {
+    const active = currentSource === "openalex";
+    oaBtn.classList.toggle("active", active);
+    oaBtn.setAttribute("aria-checked", String(active));
+  }
+  const input = $("researchQuery");
+  if (input) {
+    input.placeholder = currentSource === "openalex"
+      ? "Search 250M+ open-access papers across all fields (e.g. CRISPR gene editing)"
+      : "e.g. Reducing hallucinations in RAG systems or 2006.07909";
+  }
+}
 
 // Local storage for saved papers
 const SAVED_STORAGE_KEY = "journallab_saved_papers";
@@ -229,11 +252,18 @@ async function handleSearch(e) {
   currentQuery = query;
   currentDomain = domain;
 
+  const loadingMsg = $("loadingMsg");
+  if (loadingMsg) {
+    loadingMsg.textContent = currentSource === "openalex"
+      ? "Searching 250M+ open-access papers on OpenAlex..."
+      : "Executing hybrid retrieval across 4,900 papers...";
+  }
+
   try {
     const response = await fetch(`${API_BASE}/api/recommend`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, domain, top_k: 10 }),
+      body: JSON.stringify({ query, domain, top_k: 10, source: currentSource }),
     });
 
     if (!response.ok) {
@@ -288,19 +318,38 @@ function highlightMatches(text, query) {
 
 // Render search results
 function renderResults(data) {
-  const { query, domain, is_arxiv_id_query, seed_paper, results } = data;
+  const { query, domain, is_arxiv_id_query, seed_paper, results, source, total_available } = data;
+  const isOpenAlex = source === "openalex";
 
   if (!results || results.length === 0) {
     $("emptyState").hidden = false;
     $("emptyTitle").textContent = "No matching papers found";
-    $("emptyMsg").textContent = `No papers matched '${query}' in domain '${domain}'. Try choosing 'All domains' or a broader query.`;
+    $("emptyMsg").textContent = `No papers matched '${query}' in domain '${domain}'. Try choosing 'All domains' or switching providers.`;
     return;
   }
 
   $("resultsTitle").textContent = `${results.length} Recommendations`;
-  $("resultsSubtitle").textContent = is_arxiv_id_query
-    ? `Based on seed paper arXiv:${seed_paper ? seed_paper.arxiv_id : query} • Reciprocal Rank Fusion (k=60)`
-    : `Topic: "${query}" • Domain: ${domain} • TF-IDF + Dense Hybrid Retrieval`;
+  if (isOpenAlex) {
+    const availTxt = total_available ? `${total_available.toLocaleString()} open-access works matched` : "Live OpenAlex open-access search";
+    $("resultsSubtitle").textContent = `Topic: "${query}" • OpenAlex Live • ${availTxt}`;
+  } else {
+    $("resultsSubtitle").textContent = is_arxiv_id_query
+      ? `Based on seed paper arXiv:${seed_paper ? seed_paper.arxiv_id : query} • Reciprocal Rank Fusion (k=60)`
+      : `Topic: "${query}" • Domain: ${domain} • TF-IDF + Dense Hybrid Retrieval`;
+  }
+
+  const switchBtn = $("switchSourceBtn");
+  if (switchBtn) {
+    switchBtn.hidden = false;
+    switchBtn.textContent = isOpenAlex
+      ? "Search Local 4,900 arXiv ↗"
+      : "Search OpenAlex Live (250M+) ↗";
+    switchBtn.onclick = () => {
+      setSearchSource(isOpenAlex ? "local" : "openalex");
+      $("researchQuery").value = currentQuery;
+      handleSearch();
+    };
+  }
 
   // Matched testing input paper highlight section
   const matchedInputSection = $("matchedInputSection");
@@ -363,9 +412,18 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
     ? `<span class="meta-citation" title="Verified Semantic Scholar citation count">★ ${paper.citation_count.toLocaleString()} citations</span>`
     : "";
 
+  const isOpenAlex = paper.source === "openalex";
+  const isArxiv = paper.has_arxiv !== false && /^\d{4}\.\d{4,5}(?:v\d+)?$/i.test(String(paper.arxiv_id || ""));
+  const paperUrl = paper.url || (isArxiv ? `https://arxiv.org/abs/${paper.arxiv_id}` : "#");
+  const pdfUrl = paper.pdf_url || (isArxiv ? `https://arxiv.org/pdf/${paper.arxiv_id}` : null);
+
   const scoreText = paper.rrf_score !== null && paper.rrf_score !== undefined
-    ? `<span class="score-badge" title="RRF rank score: ${paper.rrf_score}">Score: ${paper.rrf_score.toFixed(4)}</span>`
+    ? `<span class="score-badge" title="${isOpenAlex ? "OpenAlex relevance score" : "RRF rank score"}: ${paper.rrf_score}">${isOpenAlex ? `Rel: ${paper.rrf_score.toFixed(1)}` : `Score: ${paper.rrf_score.toFixed(4)}`}</span>`
     : "";
+
+  const idBadgeHtml = isOpenAlex
+    ? `<a class="provider-badge openalex" href="${paperUrl}" target="_blank" rel="noopener" title="Open Access status: ${escapeHtml(paper.oa_status || "open")}">OpenAlex OA${paper.oa_status ? ` • ${escapeHtml(paper.oa_status)}` : ""}</a>${isArxiv ? `<a class="arxiv-badge" href="https://arxiv.org/abs/${paper.arxiv_id}" target="_blank" rel="noopener">arXiv:${paper.arxiv_id}</a>` : ""}`
+    : `<a class="arxiv-badge" href="https://arxiv.org/abs/${paper.arxiv_id}" target="_blank" rel="noopener">arXiv:${paper.arxiv_id}</a>`;
 
   let matchBadgeHtml = "";
   if (isInputMatch) {
@@ -387,7 +445,7 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
         <span class="rank-badge">${typeof displayRank === "number" ? `#${displayRank}` : displayRank}</span>
         ${matchBadgeHtml}
         ${scoreText}
-        <a class="arxiv-badge" href="https://arxiv.org/abs/${paper.arxiv_id}" target="_blank" rel="noopener">arXiv:${paper.arxiv_id}</a>
+        ${idBadgeHtml}
       </div>
       <button type="button" class="save-btn ${isSaved ? "saved" : ""}" data-save-id="${paper.arxiv_id}" aria-label="${isSaved ? "Remove from saved" : "Save for later"}">
         <span>${isSaved ? "★ Saved" : "☆ Save"}</span>
@@ -395,7 +453,7 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
     </div>
 
     <h3 class="paper-title">
-      <a href="${paper.url || `https://arxiv.org/abs/${paper.arxiv_id}`}" target="_blank" rel="noopener">${highlightedTitle}</a>
+      <a href="${paperUrl}" target="_blank" rel="noopener">${highlightedTitle}</a>
     </h3>
 
     <div class="paper-meta">
@@ -411,11 +469,11 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
     <div class="card-footer">
       <div class="domain-tags">${domainPills}</div>
       <div class="card-links">
-        <a class="card-link" href="https://arxiv.org/abs/${paper.arxiv_id}" target="_blank" rel="noopener">arXiv ↗</a>
-        <a class="card-link pdf" href="${paper.pdf_url || `https://arxiv.org/pdf/${paper.arxiv_id}`}" target="_blank" rel="noopener">PDF ↗</a>
+        <a class="card-link" href="${paperUrl}" target="_blank" rel="noopener">${isOpenAlex && !isArxiv ? "Paper ↗" : "arXiv ↗"}</a>
+        ${pdfUrl ? `<a class="card-link pdf" href="${pdfUrl}" target="_blank" rel="noopener">PDF ↗</a>` : ""}
         <button type="button" class="card-link gaps-btn" data-gaps-id="${paper.arxiv_id}" title="View research gaps from this paper and click any gap for a Groq AI explanation">Research Gaps</button>
         <button type="button" class="card-link analysis-btn" data-analysis-id="${paper.arxiv_id}" title="Analyze Paper Methodology & Research Insights">Analysis</button>
-        <button type="button" class="card-link figure-btn" data-figure-id="${paper.arxiv_id}">Framework 🖼</button>
+        ${isArxiv ? `<button type="button" class="card-link figure-btn" data-figure-id="${paper.arxiv_id}">Framework 🖼</button>` : ""}
       </div>
     </div>
   `;
@@ -457,7 +515,9 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
   });
 
   const figBtn = card.querySelector(`[data-figure-id="${paper.arxiv_id}"]`);
-  figBtn.addEventListener("click", () => openFigureModal(paper));
+  if (figBtn) {
+    figBtn.addEventListener("click", () => openFigureModal(paper));
+  }
 
   return card;
 }
@@ -467,7 +527,11 @@ function generateClientBibtex(paper) {
   const cleanId = String(paper.arxiv_id).replace(/[^a-zA-Z0-9]/g, "_");
   const year = paper.publication_year || "Unknown";
   const authors = paper.authors || "Unknown Authors";
-  return `@article{arxiv_${cleanId},\n  title={{${paper.title}}},\n  author={${authors}},\n  journal={arXiv preprint arXiv:${paper.arxiv_id}},\n  year={${year}},\n  url={https://arxiv.org/abs/${paper.arxiv_id}}\n}`;
+  const isArxiv = /^\d{4}\.\d{4,5}(?:v\d+)?$/i.test(String(paper.arxiv_id || ""));
+  const journal = isArxiv ? `arXiv preprint arXiv:${paper.arxiv_id}` : (paper.venue || "OpenAlex Open Access");
+  const url = paper.url || (isArxiv ? `https://arxiv.org/abs/${paper.arxiv_id}` : `https://openalex.org/${paper.arxiv_id}`);
+  const keyPrefix = isArxiv ? "arxiv" : "openalex";
+  return `@article{${keyPrefix}_${cleanId},\n  title={{${paper.title}}},\n  author={${authors}},\n  journal={${journal}},\n  year={${year}},\n  url={${url}}\n}`;
 }
 
 // Download arbitrary text file helper
@@ -514,7 +578,8 @@ async function openPaperGapsModal(paper) {
   const banner = $("gapsSourceBanner");
   const listContainer = $("gapsListContainer");
 
-  if (tag) tag.textContent = `RESEARCH GAPS • arXiv:${paper.arxiv_id}`;
+  const isArxivPaper = paper.has_arxiv !== false && /^\d{4}\.\d{4,5}(?:v\d+)?$/i.test(String(paper.arxiv_id || ""));
+  if (tag) tag.textContent = `RESEARCH GAPS • ${isArxivPaper ? `arXiv:${paper.arxiv_id}` : `OpenAlex:${paper.arxiv_id}`}`;
   if (titleEl) titleEl.textContent = paper.title;
   if (explainView) explainView.hidden = true;
   if ($("copyGapMdBtn")) $("copyGapMdBtn").hidden = true;
@@ -1213,6 +1278,11 @@ function renderMarkdown(md) {
     return `<a class="modal-citation-badge" href="https://arxiv.org/abs/${id}" target="_blank" rel="noopener">arXiv:${id} ↗</a>`;
   });
 
+  // OpenAlex Citation tags: [OpenAlex:WXXXX]
+  html = html.replace(/\[?OpenAlex:\s*(W\d+)\]?/gi, (match, id) => {
+    return `<a class="modal-citation-badge" href="https://openalex.org/${id}" target="_blank" rel="noopener">OpenAlex:${id} ↗</a>`;
+  });
+
   // Dividers
   html = html.replace(/^---$/gim, "<hr>");
 
@@ -1268,6 +1338,14 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("searchForm").addEventListener("submit", handleSearch);
+
+  // Provider source toggle (Local 4,900 arXiv vs OpenAlex Live 250M+ OA)
+  if ($("sourceLocalBtn")) {
+    $("sourceLocalBtn").addEventListener("click", () => setSearchSource("local"));
+  }
+  if ($("sourceOpenAlexBtn")) {
+    $("sourceOpenAlexBtn").addEventListener("click", () => setSearchSource("openalex"));
+  }
 
   // Back Navigation Handlers
   const backBtn = $("backToMainBtn");

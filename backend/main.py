@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from backend.config import BASE_DIR, settings
 from backend.figure_service import figure_service
+from backend.openalex_service import search_openalex_papers
 from backend.rag_service import rag_service
 from backend.retrieval import generate_bibtex, retriever
 from backend.schemas import (
@@ -115,9 +116,20 @@ def get_supported_domains() -> DomainListResponse:
 @app.post("/api/recommend", response_model=RecommendationResponse, tags=["Search"])
 def recommend_papers(req: SearchRequest) -> RecommendationResponse:
     """
-    Search and recommend papers using hybrid TF-IDF + MiniLM retrieval and Reciprocal Rank Fusion.
-    Accepts natural-language queries or arXiv IDs/URLs.
+    Search and recommend papers using either:
+    - source='local' (default): hybrid TF-IDF + MiniLM RRF over 4,900 indexed arXiv papers
+    - source='openalex': live open-access search across 250M+ OpenAlex works
     """
+    if req.source and req.source.lower() == "openalex":
+        try:
+            result = search_openalex_papers(query=req.query, top_k=req.top_k, domain=req.domain)
+            return RecommendationResponse(**result)
+        except ValueError as val_err:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
+        except Exception as exc:
+            logger.exception("OpenAlex search failed: %s", exc)
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"OpenAlex search failed: {str(exc)}")
+
     if not _ensure_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -137,6 +149,23 @@ def recommend_papers(req: SearchRequest) -> RecommendationResponse:
     except Exception as exc:
         logger.exception("Error during paper recommendation: %s", exc)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Search failed: {str(exc)}")
+
+
+@app.get("/api/openalex/search", response_model=RecommendationResponse, tags=["Search"])
+def openalex_search(
+    q: str = Query(..., min_length=1, description="Search query for OpenAlex open-access papers"),
+    domain: str = Query(default="Auto"),
+    top_k: int = Query(default=10, ge=1, le=25),
+) -> RecommendationResponse:
+    """Direct GET endpoint for live OpenAlex open-access search."""
+    try:
+        result = search_openalex_papers(query=q, top_k=top_k, domain=domain)
+        return RecommendationResponse(**result)
+    except ValueError as val_err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
+    except Exception as exc:
+        logger.exception("OpenAlex search failed: %s", exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"OpenAlex search failed: {str(exc)}")
 
 
 @app.get("/api/papers/{arxiv_id}", response_model=PaperMetadata, tags=["Papers"])

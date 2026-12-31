@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     GROQ_RAG_MODEL: str = os.getenv("GROQ_RAG_MODEL", "qwen/qwen3.8-27b")
     GROQ_VISION_MODEL: str = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 
+    # Optional OpenAlex API key (anonymous free tier works with no key; key boosts daily quota)
+    OPENALEX_API_KEY: str = os.getenv("OPENALEX_API_KEY", "")
+
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",

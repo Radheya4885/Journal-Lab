@@ -60,6 +60,14 @@
 
       <section class="search-box" aria-label="Search papers">
         <form id="searchForm">
+          <div class="source-toggle" role="radiogroup" aria-label="Paper provider">
+            <button type="button" class="source-pill active" id="sourceLocalBtn" data-source="local" role="radio" aria-checked="true">
+              Local Index <span class="source-pill-sub">4,900 arXiv</span>
+            </button>
+            <button type="button" class="source-pill" id="sourceOpenAlexBtn" data-source="openalex" role="radio" aria-checked="false">
+              OpenAlex Live <span class="source-pill-sub">250M+ Open Access</span>
+            </button>
+          </div>
           <label class="sr-only" for="researchQuery">Research topic or question</label>
           <div class="query-wrap">
             <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -161,6 +169,7 @@
           <h2 class="results-title" id="resultsTitle">Recommended Papers</h2>
           <p class="results-subtitle" id="resultsSubtitle"></p>
         </div>
+        <button type="button" class="secondary-btn btn-sm" id="switchSourceBtn" hidden>Search OpenAlex Live ↗</button>
       </div>
 
       <!-- Testing Input Matched Paper Section (Prominently Highlighted) -->

@@ -684,9 +684,11 @@ Rules:
     ) -> PaperGapExplainResponse:
         """Use Groq to clearly explain a single selected research gap from a paper."""
         client = self.get_client()
-        clean_title = (title or f"arXiv:{arxiv_id}").strip()
+        clean_title = (title or arxiv_id).strip()
         clean_abstract = (abstract or "").strip()
         domains_str = ", ".join(domain_tags or []) or "Computer Science"
+        is_arxiv_paper = bool(re.match(r"^\d{4}\.\d{4,5}(?:v\d+)?$", str(arxiv_id).strip(), flags=re.IGNORECASE))
+        primary_label = f"arXiv:{arxiv_id}" if is_arxiv_paper else f"OpenAlex:{arxiv_id}"
 
         related = self._get_related_context(arxiv_id, clean_title, clean_abstract, top_k=4)
         related_blocks = "\n\n".join(
@@ -694,12 +696,12 @@ Rules:
             for p in related
         ) or "No additional corpus papers retrieved."
 
-        valid_ids: Set[str] = {arxiv_id} | {p.arxiv_id for p in related}
+        valid_ids: Set[str] = ({arxiv_id} if is_arxiv_paper else set()) | {p.arxiv_id for p in related}
 
         prompt = f"""You are JournalLab's AI research mentor. A researcher clicked on a specific research gap from the paper below and wants a crystal-clear, easy-to-understand explanation.
 
 PRIMARY PAPER:
-[arXiv:{arxiv_id}]
+[{primary_label}]
 Title: {clean_title}
 Domains: {domains_str}
 Abstract: {clean_abstract}
@@ -720,7 +722,7 @@ Explain this gap in 2-3 plain, everyday sentences anyone can understand.
 Explain the real-world or scientific consequence of leaving this unsolved.
 
 ### Connection to This Paper & Related Work
-Cite [arXiv:{arxiv_id}] and only exact [arXiv:ID] values from the related literature above if relevant. Clearly distinguish what the abstract states vs. what is inferred as an open opportunity.
+Cite [{primary_label}] and only exact [arXiv:ID] values from the related literature above if relevant. Clearly distinguish what the abstract states vs. what is inferred as an open opportunity.
 
 ### Concrete Research Question
 Give 1 sharp, testable research question a student or researcher could investigate.

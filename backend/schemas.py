@@ -14,6 +14,7 @@ class SearchRequest(BaseModel):
     query: str = Field(..., min_length=1, description="Research query or arXiv ID/URL")
     domain: str = Field(default="Auto", description="Domain name, e.g. 'Machine Learning' or 'Auto'")
     top_k: int = Field(default=10, ge=1, le=50, description="Number of recommendations to return")
+    source: str = Field(default="local", description="Search source: 'local' (4,900 arXiv hybrid) or 'openalex' (live 250M+ open-access)")
 
 class PaperMetadata(BaseModel):
     arxiv_id: str
@@ -33,6 +34,10 @@ class PaperMetadata(BaseModel):
     rrf_score: Optional[float] = None
     tfidf_score: Optional[float] = None
     semantic_score: Optional[float] = None
+    source: str = "arxiv_local"
+    openalex_id: Optional[str] = None
+    oa_status: Optional[str] = None
+    has_arxiv: bool = True
 
 class RecommendationResponse(BaseModel):
     query: str
@@ -42,6 +47,8 @@ class RecommendationResponse(BaseModel):
     total_results: int
     results: list[PaperMetadata]
     retrieval_mode: Optional[str] = None
+    source: str = "local"
+    total_available: Optional[int] = None
 
 class GapAnalysisRequest(BaseModel):
     topic: str = Field(..., min_length=1)
