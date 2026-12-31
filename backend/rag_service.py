@@ -797,7 +797,7 @@ RULES:
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
-            max_completion_tokens=900,
+            max_completion_tokens=850,
         )
 
         explanation = response.choices[0].message.content or "No explanation generated."
@@ -1050,12 +1050,28 @@ BEHAVIOR & PERFECTIONIST STANDARDS:
         for m in recent_messages:
             llm_messages.append({"role": m.role, "content": m.content})
 
-        response = client.chat.completions.create(
-            model=settings.GROQ_RAG_MODEL,
-            messages=llm_messages,
-            temperature=0.25,
-            max_completion_tokens=1100,
-        )
+        # Keep max_completion_tokens <= 850 to stay safely within Groq free-tier OTPM limit (1000),
+        # with automatic fallback to openai/gpt-oss-20b if primary hits a 429 rate limit.
+        used_model = settings.GROQ_RAG_MODEL
+        try:
+            response = client.chat.completions.create(
+                model=used_model,
+                messages=llm_messages,
+                temperature=0.25,
+                max_completion_tokens=850,
+            )
+        except Exception as exc:
+            if "429" in str(exc) or "rate_limit" in str(exc).lower():
+                logger.warning("Primary Groq model %s hit rate limit; falling back to openai/gpt-oss-20b.", used_model)
+                used_model = "openai/gpt-oss-20b"
+                response = client.chat.completions.create(
+                    model=used_model,
+                    messages=llm_messages,
+                    temperature=0.25,
+                    max_completion_tokens=850,
+                )
+            else:
+                raise
 
         reply = response.choices[0].message.content or "I could not generate a response right now. Please try again."
         cited_arxiv = set(re.findall(r"arXiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?", reply, flags=re.IGNORECASE))
@@ -1079,7 +1095,7 @@ BEHAVIOR & PERFECTIONIST STANDARDS:
 
         return LuciaChatResponse(
             reply=reply,
-            model=settings.GROQ_RAG_MODEL,
+            model=used_model,
             cited_paper_ids=cited_ids,
             context_papers=chips,
             web_results_count=len(web_items),
