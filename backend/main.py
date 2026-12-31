@@ -67,17 +67,21 @@ app.add_middleware(
 )
 
 
-@app.api_route("/api/health", methods=["GET", "HEAD"], response_model=HealthResponse, tags=["System"])
-def health_check() -> HealthResponse:
-    """Report readiness status of the server, dataset, and retrieval indices."""
+def _ensure_ready() -> bool:
+    """Lazy-load compact retrieval artifacts on demand (essential for serverless cold starts)."""
     if not retriever.is_ready:
         try:
             retriever.load_artifacts()
-            logger.info("Retriever artifacts successfully loaded on health probe.")
+            logger.info("Retriever artifacts loaded on demand (%s mode).", retriever.artifact_mode)
         except Exception as exc:
-            logger.debug("Artifact reload attempt: %s", exc)
+            logger.warning("Artifact load attempt failed: %s", exc)
+    return retriever.is_ready
 
-    is_ready = retriever.is_ready
+
+@app.api_route("/api/health", methods=["GET", "HEAD"], response_model=HealthResponse, tags=["System"])
+def health_check() -> HealthResponse:
+    """Report readiness status of the server, dataset, and retrieval indices."""
+    is_ready = _ensure_ready()
     paper_count = len(retriever.papers) if retriever.papers is not None else 0
 
     return HealthResponse(
@@ -86,9 +90,12 @@ def health_check() -> HealthResponse:
         paper_count=paper_count,
         details={
             "embedding_model": settings.EMBEDDING_MODEL_NAME,
+            "artifact_mode": retriever.artifact_mode,
+            "use_local_encoder": settings.USE_LOCAL_ENCODER,
+            "hf_token_configured": bool(settings.HF_TOKEN),
             "rrf_k": settings.RRF_K,
             "groq_configured": bool(settings.GROQ_API_KEY),
-            "data_exists": settings.DATA_PATH.exists(),
+            "is_vercel": settings.IS_VERCEL,
             "models_dir": str(settings.MODELS_DIR),
         },
     )
@@ -97,6 +104,7 @@ def health_check() -> HealthResponse:
 @app.get("/api/domains", response_model=DomainListResponse, tags=["Search"])
 def get_supported_domains() -> DomainListResponse:
     """Return all supported research domain categories."""
+    _ensure_ready()
     return DomainListResponse(domains=retriever.get_supported_domains())
 
 
@@ -106,13 +114,7 @@ def recommend_papers(req: SearchRequest) -> RecommendationResponse:
     Search and recommend papers using hybrid TF-IDF + MiniLM retrieval and Reciprocal Rank Fusion.
     Accepts natural-language queries or arXiv IDs/URLs.
     """
-    if not retriever.is_ready:
-        try:
-            retriever.load_artifacts()
-        except Exception:
-            pass
-
-    if not retriever.is_ready:
+    if not _ensure_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Retrieval artifacts are not loaded yet. Run 'python backend/build_index.py' to generate model indices.",
@@ -136,7 +138,7 @@ def recommend_papers(req: SearchRequest) -> RecommendationResponse:
 @app.get("/api/papers/{arxiv_id}", response_model=PaperMetadata, tags=["Papers"])
 def get_paper_details(arxiv_id: str) -> PaperMetadata:
     """Fetch metadata for a specific paper by its arXiv ID."""
-    if not retriever.is_ready:
+    if not _ensure_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Catalog is not loaded yet.",
@@ -154,6 +156,7 @@ def get_paper_details(arxiv_id: str) -> PaperMetadata:
 @app.get("/api/papers/{arxiv_id}/bibtex", response_class=PlainTextResponse, tags=["Papers"])
 def get_paper_bibtex(arxiv_id: str) -> PlainTextResponse:
     """Generate and return clean BibTeX citation format for an arXiv paper."""
+    _ensure_ready()
     paper = retriever.get_paper(arxiv_id)
     if paper is None:
         raise HTTPException(
@@ -166,7 +169,7 @@ def get_paper_bibtex(arxiv_id: str) -> PlainTextResponse:
 @app.post("/api/research-gaps/stream", tags=["AI Research"])
 def stream_research_gaps(req: GapAnalysisRequest) -> StreamingResponse:
     """Stream grounded research gap analysis token-by-token."""
-    if not retriever.is_ready:
+    if not _ensure_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Retrieval engine is not ready.",
@@ -180,7 +183,7 @@ def stream_research_gaps(req: GapAnalysisRequest) -> StreamingResponse:
 @app.post("/api/research-gaps", response_model=GapAnalysisResponse, tags=["AI Research"])
 def analyze_research_gaps(req: GapAnalysisRequest) -> GapAnalysisResponse:
     """Perform grounded research gap analysis using top retrieved papers and Groq RAG."""
-    if not retriever.is_ready:
+    if not _ensure_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Retrieval engine is not ready.",
@@ -198,7 +201,7 @@ def analyze_research_gaps(req: GapAnalysisRequest) -> GapAnalysisResponse:
 @app.post("/api/counter-evidence", response_model=CounterEvidenceResponse, tags=["AI Research"])
 def test_counter_evidence(req: CounterEvidenceRequest) -> CounterEvidenceResponse:
     """Stress-test a proposed research gap against potential counter-evidence and overlapping prior art."""
-    if not retriever.is_ready:
+    if not _ensure_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Retrieval engine is not ready.",
@@ -221,7 +224,7 @@ def test_counter_evidence(req: CounterEvidenceRequest) -> CounterEvidenceRespons
 @app.post("/api/plan-experiment/stream", tags=["AI Research"])
 def stream_plan_experiment(req: ExperimentPlanRequest) -> StreamingResponse:
     """Stream 10-section experiment plan token-by-token."""
-    if not retriever.is_ready:
+    if not _ensure_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Retrieval engine is not ready.",
@@ -240,7 +243,7 @@ def stream_plan_experiment(req: ExperimentPlanRequest) -> StreamingResponse:
 @app.post("/api/plan-experiment", response_model=ExperimentPlanResponse, tags=["AI Research"])
 def plan_experiment(req: ExperimentPlanRequest) -> ExperimentPlanResponse:
     """Generate a reproducible, 10-section experimental research plan for a candidate gap."""
-    if not retriever.is_ready:
+    if not _ensure_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Retrieval engine is not ready.",

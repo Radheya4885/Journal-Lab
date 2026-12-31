@@ -1,0 +1,17 @@
+.git
+.env
+.env.local
+.pytest_cache
+__pycache__
+*.pyc
+Colab notebook
+reports
+tests
+scripts
+data/artifacts
+data/*.csv
+models/*.joblib
+models/tfidf_matrix.npz
+models/semantic_embeddings.npz
+models/relevance_net.pt
+models/relevance_scaler.joblib

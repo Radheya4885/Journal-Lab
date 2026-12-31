@@ -41,6 +41,7 @@ class RecommendationResponse(BaseModel):
     seed_paper: Optional[PaperMetadata] = None
     total_results: int
     results: list[PaperMetadata]
+    retrieval_mode: Optional[str] = None
 
 class GapAnalysisRequest(BaseModel):
     topic: str = Field(..., min_length=1)

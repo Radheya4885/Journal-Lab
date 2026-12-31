@@ -42,7 +42,10 @@ class FigureService:
             "Sec-Fetch-User": "?1",
             "Upgrade-Insecure-Requests": "1",
         })
-        settings.FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            settings.CACHE_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            logger.warning("Figure cache directory %s not writable: %s", settings.CACHE_FIGURES_DIR, exc)
         self._memory_cache: Dict[str, FigureResponse] = {}
         self.manifest_data: Dict[str, Dict[str, Any]] = {}
         self._load_manifest()
@@ -603,20 +606,24 @@ class FigureService:
                 return resp
 
         # 3. Disk Cache (<5ms) — only used for real scraped figures, not generated schematics
-        cache_img = settings.FIGURES_DIR / f"{norm_id}_figure.png"
-        sentinel = settings.FIGURES_DIR / f"{norm_id}_figure.fallback"
-        if cache_img.exists() and cache_img.stat().st_size > 0 and not sentinel.exists():
-            b64_uri = f"data:image/png;base64,{base64.b64encode(cache_img.read_bytes()).decode('utf-8')}"
-            resp = FigureResponse(
-                arxiv_id=norm_id,
-                caption="Paper architecture framework diagram",
-                image_data_uri=b64_uri,
-                fetch_mode="Cached Figure",
-                paper_url=f"https://arxiv.org/abs/{norm_id}",
-                explanation=self._default_explanation(title or norm_id),
-            )
-            self._memory_cache[norm_id] = resp
-            return resp
+        # Check writable cache dir first (e.g. /tmp on Vercel), then bundled read-only FIGURES_DIR
+        cache_img = settings.CACHE_FIGURES_DIR / f"{norm_id}_figure.png"
+        sentinel = settings.CACHE_FIGURES_DIR / f"{norm_id}_figure.fallback"
+        readonly_img = settings.FIGURES_DIR / f"{norm_id}_figure.png"
+        readonly_sentinel = settings.FIGURES_DIR / f"{norm_id}_figure.fallback"
+        for img_candidate, sent_candidate in [(cache_img, sentinel), (readonly_img, readonly_sentinel)]:
+            if img_candidate.exists() and img_candidate.stat().st_size > 0 and not sent_candidate.exists():
+                b64_uri = f"data:image/png;base64,{base64.b64encode(img_candidate.read_bytes()).decode('utf-8')}"
+                resp = FigureResponse(
+                    arxiv_id=norm_id,
+                    caption="Paper architecture framework diagram",
+                    image_data_uri=b64_uri,
+                    fetch_mode="Cached Figure",
+                    paper_url=f"https://arxiv.org/abs/{norm_id}",
+                    explanation=self._default_explanation(title or norm_id),
+                )
+                self._memory_cache[norm_id] = resp
+                return resp
 
         # 4. Multi-Source Web Scraper Cascade
         # 4a. Scrape original LaTeX source archive (Author's exact figure files)

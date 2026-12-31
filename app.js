@@ -1,6 +1,10 @@
 // JournalLab - Production AI Research Paper Recommendation Engine Client
 
-const isDevFrontendOnly = window.location.port && window.location.port !== "8000" && !window.location.hostname.includes("railway") && !window.location.hostname.includes("render");
+const isLocalHost =
+  window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1" ||
+  window.location.protocol === "file:";
+const isDevFrontendOnly = isLocalHost && window.location.port !== "8000";
 const API_BASE = isDevFrontendOnly
   ? "http://127.0.0.1:8000"
   : (window.location.origin || "http://127.0.0.1:8000");
