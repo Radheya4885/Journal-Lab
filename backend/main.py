@@ -401,6 +401,7 @@ def lucia_chat(req: LuciaChatRequest) -> LuciaChatResponse:
             paper_context=req.paper_context,
             extra_papers=req.extra_papers,
             use_openalex=req.use_openalex,
+            use_web_search=req.use_web_search,
         )
     except ValueError as val_err:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))

@@ -775,6 +775,8 @@ async function openGapExplanation(paper, gap) {
 let luciaHistory = [];
 let luciaPinnedPaper = null;
 let luciaBusy = false;
+let luciaAbortController = null;
+let luciaActiveTypingBubble = null;
 let luciaCurrentAudio = null;
 let luciaCurrentSpeakBtn = null;
 let luciaRecognition = null;
@@ -999,7 +1001,7 @@ function appendLuciaMessage(role, content, contextPapers = []) {
   let sourcesHtml = "";
   if (role === "assistant" && Array.isArray(contextPapers) && contextPapers.length > 0) {
     const chips = contextPapers
-      .map((cp) => `<a class="lucia-source-chip" href="${escapeHtml(cp.url || "#")}" target="_blank" rel="noopener" title="${escapeHtml(cp.title || cp.label)}">${escapeHtml(cp.label)}</a>`)
+      .map((cp) => `<a class="lucia-source-chip ${cp.kind === "web" ? "web" : ""}" href="${escapeHtml(cp.url || "#")}" target="_blank" rel="noopener" title="${escapeHtml(cp.title || cp.label)}">${escapeHtml(cp.label)}</a>`)
       .join("");
     sourcesHtml = `<div class="lucia-sources"><span class="lucia-sources-label">Sources:</span>${chips}</div>`;
   }
@@ -1019,6 +1021,15 @@ function appendLuciaMessage(role, content, contextPapers = []) {
 }
 
 function resetLuciaChat() {
+  if (luciaAbortController) {
+    luciaAbortController.abort();
+    luciaAbortController = null;
+  }
+  if (luciaActiveTypingBubble) {
+    luciaActiveTypingBubble.remove();
+    luciaActiveTypingBubble = null;
+  }
+  luciaBusy = false;
   stopLuciaSpeech();
   luciaHistory = [];
   const container = $("luciaMessages");
@@ -1079,12 +1090,26 @@ function openLuciaModal(paper = null) {
 
 async function sendLuciaMessage(text) {
   const msg = String(text || "").trim();
-  if (!msg || luciaBusy) return;
+  if (!msg) return;
   const input = $("luciaInput");
   const sendBtn = $("luciaSendBtn");
   const container = $("luciaMessages");
   const starters = $("luciaStarters");
   const useOpenAlex = Boolean($("luciaUseOpenAlex") && $("luciaUseOpenAlex").checked);
+  const useWebSearch = $("luciaUseWeb") ? Boolean($("luciaUseWeb").checked) : true;
+
+  // Cancel any previous in-flight response & speech immediately so Lucia pivots to the new input!
+  stopLuciaSpeech();
+  if (luciaAbortController) {
+    luciaAbortController.abort();
+    luciaAbortController = null;
+  }
+  if (luciaActiveTypingBubble) {
+    luciaActiveTypingBubble.remove();
+    luciaActiveTypingBubble = null;
+  }
+  const controller = new AbortController();
+  luciaAbortController = controller;
 
   if (starters) starters.hidden = true;
   if (input) input.value = "";
@@ -1092,11 +1117,12 @@ async function sendLuciaMessage(text) {
   luciaHistory.push({ role: "user", content: msg });
 
   luciaBusy = true;
-  if (sendBtn) sendBtn.disabled = true;
+  if (sendBtn) sendBtn.disabled = false; // Allow interrupting with a new message anytime!
 
   const typingBubble = document.createElement("div");
   typingBubble.className = "lucia-msg assistant";
   typingBubble.innerHTML = `<div class="lucia-msg-label">Lucia</div><div class="lucia-typing" aria-label="Lucia is thinking"><span></span><span></span><span></span></div>`;
+  luciaActiveTypingBubble = typingBubble;
   if (container) {
     container.appendChild(typingBubble);
     container.scrollTop = container.scrollHeight;
@@ -1104,8 +1130,9 @@ async function sendLuciaMessage(text) {
 
   try {
     const payload = {
-      messages: luciaHistory.slice(-12),
+      messages: luciaHistory.slice(-20),
       use_openalex: useOpenAlex,
+      use_web_search: useWebSearch,
       extra_papers: Array.isArray(currentResults)
         ? currentResults
             .filter((p) => !luciaPinnedPaper || p.arxiv_id !== luciaPinnedPaper.arxiv_id)
@@ -1122,25 +1149,33 @@ async function sendLuciaMessage(text) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || `Server error (${res.status})`);
     }
     const data = await res.json();
+    if (controller.signal.aborted || luciaAbortController !== controller) return;
     typingBubble.remove();
+    if (luciaActiveTypingBubble === typingBubble) luciaActiveTypingBubble = null;
     const rendered = appendLuciaMessage("assistant", data.reply, data.context_papers || []);
     luciaHistory.push({ role: "assistant", content: data.reply });
     if ($("luciaAutoSpeak") && $("luciaAutoSpeak").checked && rendered) {
       speakLuciaText(data.reply, rendered.speakBtn);
     }
   } catch (err) {
+    if (err.name === "AbortError" || controller.signal.aborted) return;
     typingBubble.remove();
+    if (luciaActiveTypingBubble === typingBubble) luciaActiveTypingBubble = null;
     appendLuciaMessage("assistant", `Sorry, I ran into an issue: ${err.message}`);
   } finally {
-    luciaBusy = false;
-    if (sendBtn) sendBtn.disabled = false;
-    if (input) input.focus();
+    if (luciaAbortController === controller) {
+      luciaAbortController = null;
+      luciaBusy = false;
+      if (sendBtn) sendBtn.disabled = false;
+      if (input) input.focus();
+    }
   }
 }
 

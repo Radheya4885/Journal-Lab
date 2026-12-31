@@ -820,14 +820,19 @@ RULES:
         paper_context: Optional[LuciaPaperContext] = None,
         extra_papers: Optional[List[LuciaPaperContext]] = None,
         use_openalex: bool = False,
+        use_web_search: bool = True,
     ) -> LuciaChatResponse:
-        """Multi-turn perfectionist research paper companion (Lucia) with rich metadata & full abstracts."""
+        """Multi-turn perfectionist research & general-knowledge companion (Lucia) with papers + live web search."""
         client = self.get_client()
-        recent_messages = messages[-12:]
-        latest_user_msg = next(
-            (m.content.strip() for m in reversed(recent_messages) if m.role == "user"),
-            "",
-        )
+        recent_messages = messages[-20:]
+        user_messages = [m.content.strip() for m in recent_messages if m.role == "user"]
+        latest_user_msg = user_messages[-1] if user_messages else ""
+        prev_user_msg = user_messages[-2] if len(user_messages) >= 2 else ""
+
+        # For short follow-ups ("continue", "explain more", "give code"), combine with previous user topic
+        retrieval_query = latest_user_msg
+        if prev_user_msg and len(latest_user_msg.split()) <= 6:
+            retrieval_query = f"{prev_user_msg} {latest_user_msg}"
 
         context_items: List[Dict[str, str]] = []
         valid_ids: Set[str] = set()
@@ -887,7 +892,7 @@ RULES:
 
         # 2. Any explicit arXiv IDs mentioned anywhere in the recent conversation
         mentioned_ids: List[str] = []
-        for m in reversed(recent_messages[-4:]):
+        for m in reversed(recent_messages[-6:]):
             for match in re.findall(r"\d{4}\.\d{4,5}(?:v\d+)?", m.content):
                 if match not in mentioned_ids:
                     mentioned_ids.append(match)
@@ -931,7 +936,7 @@ RULES:
             )
 
         # 4. Retrieve additional matching papers from the active provider
-        search_seed = latest_user_msg
+        search_seed = retrieval_query
         if paper_context is not None and len(search_seed) < 45:
             search_seed = f"{paper_context.title} {search_seed}"
 
@@ -981,6 +986,15 @@ RULES:
                 except Exception as exc:
                     logger.debug("Lucia local retrieval skipped: %s", exc)
 
+        # 5. Live web & encyclopedic knowledge search (Google/Tavily if keys set, else DuckDuckGo + Wikipedia)
+        web_items: List[Dict[str, str]] = []
+        if use_web_search and latest_user_msg:
+            try:
+                from backend.web_search_service import search_web_knowledge
+                web_items = search_web_knowledge(latest_user_msg, max_results=3)
+            except Exception as exc:
+                logger.debug("Lucia web search skipped: %s", exc)
+
         # Build rich, structured evidence blocks with full metadata + full abstracts
         formatted_blocks = []
         for c in context_items:
@@ -1007,24 +1021,30 @@ RULES:
             )
         evidence_text = "\n\n---\n\n".join(formatted_blocks) or "No specific papers retrieved for this turn."
 
-        system_prompt = f"""You are Lucia, JournalLab's perfectionist, deeply analytical, and approachable AI research paper companion.
-You think like a top-venue peer reviewer (NeurIPS/ACL/Nature) who explains complex work with effortless clarity.
+        web_text = "\n\n".join(
+            f"[{w['provider']}] {w['title']}\nSnippet: {w['snippet']}\nURL: {w['url']}"
+            for w in web_items
+        ) or "No web snippets retrieved for this turn."
+
+        system_prompt = f"""You are Lucia, JournalLab's perfectionist, deeply knowledgeable, and approachable AI research & knowledge companion.
+You combine the rigor of a top-venue peer reviewer (NeurIPS/ACL/Nature) with broad search-engine-level general knowledge so you can help with BOTH academic research papers AND general questions (concepts, math, coding, science, history, definitions, tools, and follow-ups).
 
 RETRIEVED RESEARCH PAPERS ({len(context_items)} loaded with metadata & full abstracts):
 <papers>
 {evidence_text}
 </papers>
 
-PERFECTIONIST STANDARDS:
-- Read every detail in the supplied full abstracts, metadata (authors, year, venue, citations, domains) before answering.
-- Anchor every paper-specific claim strictly to what is stated in `<papers>` using exact inline citations: [arXiv:ID] or [OpenAlex:W...].
-- Explicitly distinguish between:
-  1. **What the paper states** (methods, datasets, claims, reported scope),
-  2. **Your analytical inference** (trade-offs, assumptions, potential failure modes),
-  3. **What is missing from the abstract** (never guess unstated metrics, numbers, or hyperparameters — explicitly flag them as needing full-text verification).
-- When comparing multiple papers, highlight concrete methodological differences, strengths, limitations, and citation/maturity context.
-- When discussing gaps or experiments, give sharp, falsifiable research questions, concrete baselines, and measurable evaluation metrics.
-- Be thorough yet crisp: well-structured Markdown with short paragraphs and bullet points (`- `). Never ramble, never fabricate citations, titles, or results."""
+LIVE WEB & KNOWLEDGE SEARCH RESULTS ({len(web_items)} results):
+<web_knowledge>
+{web_text}
+</web_knowledge>
+
+BEHAVIOR & PERFECTIONIST STANDARDS:
+- Always follow the user's **latest message** directly and build naturally on the ongoing conversation history. When the user sends a follow-up, correction, or new instruction, immediately continue and adapt your output toward that new input.
+- For research paper questions: anchor every paper-specific claim strictly to `<papers>` with exact inline citations `[arXiv:ID]` or `[OpenAlex:W...]`, distinguishing (1) what the paper explicitly states, (2) your analytical inference/trade-offs, and (3) what is missing from the abstract.
+- For general/broad questions (beyond the paper corpus): synthesize `<web_knowledge>` and your broader knowledge clearly, accurately, and practically. Mention when information comes from general knowledge or web sources.
+- Never invent paper IDs, titles, benchmark numbers, or URLs.
+- Use clean, well-structured Markdown with short paragraphs and `- ` bullet points."""
 
         llm_messages = [{"role": "system", "content": system_prompt}]
         for m in recent_messages:
@@ -1033,7 +1053,7 @@ PERFECTIONIST STANDARDS:
         response = client.chat.completions.create(
             model=settings.GROQ_RAG_MODEL,
             messages=llm_messages,
-            temperature=0.2,
+            temperature=0.25,
             max_completion_tokens=1100,
         )
 
@@ -1043,15 +1063,26 @@ PERFECTIONIST STANDARDS:
         cited_ids = sorted((cited_arxiv | cited_oa) & valid_ids)
 
         chips = [
-            LuciaSourceChip(id=c["id"], label=c["label"], title=c["title"], url=c["url"])
+            LuciaSourceChip(id=c["id"], label=c["label"], title=c["title"], url=c["url"], kind="paper")
             for c in context_items
         ]
+        for idx, w in enumerate(web_items, start=1):
+            chips.append(
+                LuciaSourceChip(
+                    id=f"web_{idx}",
+                    label=f"🌐 {w['provider']}: {w['title'][:32]}",
+                    title=w["title"],
+                    url=w["url"],
+                    kind="web",
+                )
+            )
 
         return LuciaChatResponse(
             reply=reply,
             model=settings.GROQ_RAG_MODEL,
             cited_paper_ids=cited_ids,
             context_papers=chips,
+            web_results_count=len(web_items),
         )
 
 

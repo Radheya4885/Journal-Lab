@@ -158,10 +158,11 @@ class LuciaPaperContext(BaseModel):
 
 
 class LuciaChatRequest(BaseModel):
-    messages: list[LuciaMessage] = Field(..., min_length=1, max_length=24)
+    messages: list[LuciaMessage] = Field(..., min_length=1, max_length=32)
     paper_context: Optional[LuciaPaperContext] = None
     extra_papers: list[LuciaPaperContext] = Field(default_factory=list)
     use_openalex: bool = False
+    use_web_search: bool = True
 
 
 class LuciaSourceChip(BaseModel):
@@ -169,6 +170,7 @@ class LuciaSourceChip(BaseModel):
     label: str
     title: str
     url: str
+    kind: str = "paper"  # "paper" | "web"
 
 
 class LuciaChatResponse(BaseModel):
@@ -176,6 +178,7 @@ class LuciaChatResponse(BaseModel):
     model: str
     cited_paper_ids: list[str] = Field(default_factory=list)
     context_papers: list[LuciaSourceChip] = Field(default_factory=list)
+    web_results_count: int = 0
 
 
 class LuciaTTSRequest(BaseModel):
