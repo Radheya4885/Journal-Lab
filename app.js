@@ -472,6 +472,7 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
         <a class="card-link" href="${paperUrl}" target="_blank" rel="noopener">${isOpenAlex && !isArxiv ? "Paper ↗" : "arXiv ↗"}</a>
         ${pdfUrl ? `<a class="card-link pdf" href="${pdfUrl}" target="_blank" rel="noopener">PDF ↗</a>` : ""}
         <button type="button" class="card-link gaps-btn" data-gaps-id="${paper.arxiv_id}" title="View research gaps from this paper and click any gap for a Groq AI explanation">Research Gaps</button>
+        <button type="button" class="card-link lucia-card-btn" data-lucia-id="${paper.arxiv_id}" title="Discuss this exact paper with Lucia AI">✦ Ask Lucia</button>
         <button type="button" class="card-link analysis-btn" data-analysis-id="${paper.arxiv_id}" title="Analyze Paper Methodology & Research Insights">Analysis</button>
         <button type="button" class="card-link figure-btn" data-figure-id="${paper.arxiv_id}">Framework 🖼</button>
       </div>
@@ -500,6 +501,11 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
   const gapsBtn = card.querySelector(`[data-gaps-id="${paper.arxiv_id}"]`);
   if (gapsBtn) {
     gapsBtn.addEventListener("click", () => openPaperGapsModal(paper));
+  }
+
+  const luciaCardBtn = card.querySelector(`[data-lucia-id="${paper.arxiv_id}"]`);
+  if (luciaCardBtn) {
+    luciaCardBtn.addEventListener("click", () => openLuciaModal(paper));
   }
 
   const analysisBtn = card.querySelector(`[data-analysis-id="${paper.arxiv_id}"]`);
@@ -1025,8 +1031,43 @@ function resetLuciaChat() {
   appendLuciaMessage("assistant", welcome);
 }
 
+function toLuciaPaperPayload(paper) {
+  if (!paper) return null;
+  return {
+    arxiv_id: String(paper.arxiv_id || ""),
+    title: paper.title || "",
+    abstract: paper.abstract || "",
+    authors: paper.authors || null,
+    publication_year: paper.publication_year ?? null,
+    venue: paper.venue || null,
+    citation_count: paper.citation_count ?? null,
+    doi: paper.doi || null,
+    url: paper.url || null,
+    domain_tags: paper.domain_tags || [],
+    source: paper.source || "local",
+  };
+}
+
+function updateLuciaPinnedUI() {
+  const bar = $("luciaPinnedBar");
+  const titleEl = $("luciaPinnedTitle");
+  if (!bar || !titleEl) return;
+  if (luciaPinnedPaper) {
+    titleEl.textContent = `${luciaPinnedPaper.title}${luciaPinnedPaper.publication_year ? ` (${luciaPinnedPaper.publication_year})` : ""}`;
+    bar.hidden = false;
+  } else {
+    bar.hidden = true;
+    titleEl.textContent = "";
+  }
+}
+
 function openLuciaModal(paper = null) {
   luciaPinnedPaper = paper || null;
+  updateLuciaPinnedUI();
+  const oaToggle = $("luciaUseOpenAlex");
+  if (oaToggle && (paper ? paper.source === "openalex" : currentSource === "openalex")) {
+    oaToggle.checked = true;
+  }
   const modal = $("luciaModal");
   if (modal) modal.hidden = false;
   if (luciaHistory.length === 0 || paper) {
@@ -1065,15 +1106,16 @@ async function sendLuciaMessage(text) {
     const payload = {
       messages: luciaHistory.slice(-12),
       use_openalex: useOpenAlex,
+      extra_papers: Array.isArray(currentResults)
+        ? currentResults
+            .filter((p) => !luciaPinnedPaper || p.arxiv_id !== luciaPinnedPaper.arxiv_id)
+            .slice(0, 4)
+            .map(toLuciaPaperPayload)
+            .filter(Boolean)
+        : [],
     };
     if (luciaPinnedPaper) {
-      payload.paper_context = {
-        arxiv_id: luciaPinnedPaper.arxiv_id,
-        title: luciaPinnedPaper.title || "",
-        abstract: luciaPinnedPaper.abstract || "",
-        domain_tags: luciaPinnedPaper.domain_tags || [],
-        source: luciaPinnedPaper.source || "local",
-      };
+      payload.paper_context = toLuciaPaperPayload(luciaPinnedPaper);
     }
 
     const res = await fetch(`${API_BASE}/api/lucia/chat`, {
@@ -1762,6 +1804,13 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if ($("luciaClearBtn")) {
     $("luciaClearBtn").addEventListener("click", resetLuciaChat);
+  }
+  if ($("luciaUnpinBtn")) {
+    $("luciaUnpinBtn").addEventListener("click", () => {
+      luciaPinnedPaper = null;
+      updateLuciaPinnedUI();
+      showToast("Unpinned paper — Lucia now uses your active search & corpus.");
+    });
   }
   if ($("luciaForm")) {
     $("luciaForm").addEventListener("submit", (e) => {

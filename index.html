@@ -370,6 +370,13 @@
           <button type="button" class="modal-close" id="closeLuciaModalBtn" aria-label="Close Lucia chat">&times;</button>
         </div>
       </div>
+      <div class="lucia-pinned-bar" id="luciaPinnedBar" hidden>
+        <div class="lucia-pinned-info">
+          <span class="lucia-pinned-badge">PINNED PAPER</span>
+          <span class="lucia-pinned-title" id="luciaPinnedTitle"></span>
+        </div>
+        <button type="button" class="text-btn lucia-unpin-btn" id="luciaUnpinBtn" title="Discuss all papers instead">× Unpin</button>
+      </div>
       <div class="lucia-messages" id="luciaMessages" aria-live="polite"></div>
       <div class="lucia-starters" id="luciaStarters">
         <button type="button" class="lucia-starter-chip" data-lucia-prompt="Compare RAG hallucination mitigation methods in the indexed papers">Compare RAG hallucination methods</button>

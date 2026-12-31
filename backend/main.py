@@ -399,6 +399,7 @@ def lucia_chat(req: LuciaChatRequest) -> LuciaChatResponse:
         return rag_service.chat_with_lucia(
             messages=req.messages,
             paper_context=req.paper_context,
+            extra_papers=req.extra_papers,
             use_openalex=req.use_openalex,
         )
     except ValueError as val_err:

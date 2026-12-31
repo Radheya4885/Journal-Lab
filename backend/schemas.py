@@ -147,6 +147,12 @@ class LuciaPaperContext(BaseModel):
     arxiv_id: str
     title: str
     abstract: str = ""
+    authors: Optional[str] = None
+    publication_year: Optional[int] = None
+    venue: Optional[str] = None
+    citation_count: Optional[int] = None
+    doi: Optional[str] = None
+    url: Optional[str] = None
     domain_tags: list[str] = Field(default_factory=list)
     source: str = "local"
 
@@ -154,6 +160,7 @@ class LuciaPaperContext(BaseModel):
 class LuciaChatRequest(BaseModel):
     messages: list[LuciaMessage] = Field(..., min_length=1, max_length=24)
     paper_context: Optional[LuciaPaperContext] = None
+    extra_papers: list[LuciaPaperContext] = Field(default_factory=list)
     use_openalex: bool = False
 
 

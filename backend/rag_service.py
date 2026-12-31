@@ -818,9 +818,10 @@ RULES:
         self,
         messages: List[LuciaMessage],
         paper_context: Optional[LuciaPaperContext] = None,
+        extra_papers: Optional[List[LuciaPaperContext]] = None,
         use_openalex: bool = False,
     ) -> LuciaChatResponse:
-        """Multi-turn research paper discussion assistant (Lucia) grounded in local arXiv or OpenAlex papers."""
+        """Multi-turn perfectionist research paper companion (Lucia) with rich metadata & full abstracts."""
         client = self.get_client()
         recent_messages = messages[-12:]
         latest_user_msg = next(
@@ -830,9 +831,22 @@ RULES:
 
         context_items: List[Dict[str, str]] = []
         valid_ids: Set[str] = set()
+        max_papers = 6
 
-        def _add_item(pid: str, title: str, abstract: str, url: str) -> None:
-            if not pid or pid in valid_ids:
+        def _add_item(
+            pid: str,
+            title: str,
+            abstract: str,
+            url: str,
+            authors: Optional[str] = None,
+            year: Optional[int] = None,
+            venue: Optional[str] = None,
+            citations: Optional[int] = None,
+            domains: Optional[List[str]] = None,
+            doi: Optional[str] = None,
+            role_tag: str = "",
+        ) -> None:
+            if not pid or pid in valid_ids or len(context_items) >= max_papers:
                 return
             is_arx = self._is_arxiv_id(pid)
             label = f"arXiv:{pid}" if is_arx else f"OpenAlex:{pid}"
@@ -840,72 +854,177 @@ RULES:
                 "id": pid,
                 "label": label,
                 "title": (title or pid).strip(),
-                "abstract": (abstract or "").strip()[:550],
+                "abstract": (abstract or "").strip()[:2000],
+                "authors": (authors or "").strip()[:220],
+                "year": str(year) if year else "",
+                "venue": (venue or "").strip()[:120],
+                "citations": str(citations) if citations is not None else "",
+                "domains": ", ".join(domains or [])[:160],
+                "doi": (doi or "").strip(),
                 "url": url,
+                "role_tag": role_tag,
             })
             valid_ids.add(pid)
 
-        # 1. Pinned paper context (if provided)
+        # 1. Primary pinned paper context (full abstract + full metadata)
         if paper_context is not None:
             pid = paper_context.arxiv_id.strip()
             is_arx = self._is_arxiv_id(pid)
-            url = f"https://arxiv.org/abs/{pid}" if is_arx else f"https://openalex.org/{pid}"
-            _add_item(pid, paper_context.title, paper_context.abstract, url)
+            url = paper_context.url or (f"https://arxiv.org/abs/{pid}" if is_arx else f"https://openalex.org/{pid}")
+            _add_item(
+                pid=pid,
+                title=paper_context.title,
+                abstract=paper_context.abstract,
+                url=url,
+                authors=paper_context.authors,
+                year=paper_context.publication_year,
+                venue=paper_context.venue,
+                citations=paper_context.citation_count,
+                domains=paper_context.domain_tags,
+                doi=paper_context.doi,
+                role_tag="PRIMARY PINNED PAPER",
+            )
 
-        # 2. Detect explicit arXiv ID mentioned in latest message
-        id_match = re.search(r"\d{4}\.\d{4,5}(?:v\d+)?", latest_user_msg)
-        if id_match and retriever.is_ready:
-            mentioned_id = id_match.group(0)
-            p = retriever.get_paper(mentioned_id)
-            if p is not None:
-                _add_item(p.arxiv_id, p.title, p.abstract, p.url or f"https://arxiv.org/abs/{p.arxiv_id}")
+        # 2. Any explicit arXiv IDs mentioned anywhere in the recent conversation
+        mentioned_ids: List[str] = []
+        for m in reversed(recent_messages[-4:]):
+            for match in re.findall(r"\d{4}\.\d{4,5}(?:v\d+)?", m.content):
+                if match not in mentioned_ids:
+                    mentioned_ids.append(match)
+        if mentioned_ids and retriever.is_ready:
+            for mentioned_id in mentioned_ids[:2]:
+                p = retriever.get_paper(mentioned_id)
+                if p is not None:
+                    _add_item(
+                        pid=p.arxiv_id,
+                        title=p.title,
+                        abstract=p.abstract,
+                        url=p.url or f"https://arxiv.org/abs/{p.arxiv_id}",
+                        authors=p.authors,
+                        year=p.publication_year,
+                        venue=p.venue,
+                        citations=p.citation_count,
+                        domains=p.domain_tags,
+                        doi=p.doi,
+                        role_tag="MENTIONED PAPER",
+                    )
 
-        # 3. Retrieve relevant supporting papers from selected provider
+        # 3. Papers currently visible in the user's active search results (up to 4)
+        for ep in (extra_papers or [])[:4]:
+            if len(context_items) >= max_papers:
+                break
+            pid = ep.arxiv_id.strip()
+            is_arx = self._is_arxiv_id(pid)
+            url = ep.url or (f"https://arxiv.org/abs/{pid}" if is_arx else f"https://openalex.org/{pid}")
+            _add_item(
+                pid=pid,
+                title=ep.title,
+                abstract=ep.abstract,
+                url=url,
+                authors=ep.authors,
+                year=ep.publication_year,
+                venue=ep.venue,
+                citations=ep.citation_count,
+                domains=ep.domain_tags,
+                doi=ep.doi,
+                role_tag="FROM CURRENT SEARCH",
+            )
+
+        # 4. Retrieve additional matching papers from the active provider
         search_seed = latest_user_msg
-        if paper_context is not None and len(search_seed) < 40:
+        if paper_context is not None and len(search_seed) < 45:
             search_seed = f"{paper_context.title} {search_seed}"
 
-        if search_seed:
+        if search_seed and len(context_items) < max_papers:
             if use_openalex:
                 try:
                     from backend.openalex_service import search_openalex_papers
-                    oa_res = search_openalex_papers(query=search_seed[:160], top_k=4)
+                    oa_res = search_openalex_papers(query=search_seed[:160], top_k=max_papers)
                     for p in oa_res.get("results", []):
                         pid = str(p.openalex_id or p.arxiv_id).strip()
-                        _add_item(pid, p.title, p.abstract, p.url or f"https://openalex.org/{pid}")
-                        if len(context_items) >= 4:
+                        _add_item(
+                            pid=pid,
+                            title=p.title,
+                            abstract=p.abstract,
+                            url=p.url or f"https://openalex.org/{pid}",
+                            authors=p.authors,
+                            year=p.publication_year,
+                            venue=p.venue,
+                            citations=p.citation_count,
+                            domains=p.domain_tags,
+                            doi=p.doi,
+                            role_tag="OPENALEX MATCH",
+                        )
+                        if len(context_items) >= max_papers:
                             break
                 except Exception as exc:
                     logger.debug("Lucia OpenAlex lookup skipped: %s", exc)
             elif retriever.is_ready:
                 try:
-                    res = retriever.search(search_seed[:300], domain="Auto", top_k=4)
+                    res = retriever.search(search_seed[:300], domain="Auto", top_k=max_papers)
                     for p in res.get("results", []):
-                        _add_item(p.arxiv_id, p.title, p.abstract, p.url or f"https://arxiv.org/abs/{p.arxiv_id}")
-                        if len(context_items) >= 4:
+                        _add_item(
+                            pid=p.arxiv_id,
+                            title=p.title,
+                            abstract=p.abstract,
+                            url=p.url or f"https://arxiv.org/abs/{p.arxiv_id}",
+                            authors=p.authors,
+                            year=p.publication_year,
+                            venue=p.venue,
+                            citations=p.citation_count,
+                            domains=p.domain_tags,
+                            doi=p.doi,
+                            role_tag="CORPUS MATCH",
+                        )
+                        if len(context_items) >= max_papers:
                             break
                 except Exception as exc:
                     logger.debug("Lucia local retrieval skipped: %s", exc)
 
-        evidence_text = "\n\n".join(
-            f"[{c['label']}]\nTitle: {c['title']}\nAbstract: {c['abstract']}"
-            for c in context_items
-        ) or "No specific papers retrieved for this turn."
+        # Build rich, structured evidence blocks with full metadata + full abstracts
+        formatted_blocks = []
+        for c in context_items:
+            meta_parts = []
+            if c["authors"]:
+                meta_parts.append(f"Authors: {c['authors']}")
+            if c["year"]:
+                meta_parts.append(f"Year: {c['year']}")
+            if c["venue"]:
+                meta_parts.append(f"Venue: {c['venue']}")
+            if c["citations"]:
+                meta_parts.append(f"Citations: {c['citations']}")
+            if c["domains"]:
+                meta_parts.append(f"Domains: {c['domains']}")
+            if c["doi"]:
+                meta_parts.append(f"DOI: {c['doi']}")
+            header_tag = f" ({c['role_tag']})" if c["role_tag"] else ""
+            meta_line = " | ".join(meta_parts)
+            formatted_blocks.append(
+                f"[{c['label']}]{header_tag}\n"
+                f"Title: {c['title']}\n"
+                + (f"{meta_line}\n" if meta_line else "")
+                + f"Full Abstract: {c['abstract']}"
+            )
+        evidence_text = "\n\n---\n\n".join(formatted_blocks) or "No specific papers retrieved for this turn."
 
-        system_prompt = f"""You are Lucia, JournalLab's warm, sharp, and honest AI research paper companion.
-You help researchers, students, and builders understand papers, compare methods, spot research gaps, debug experimental designs, and brainstorm strong next steps.
+        system_prompt = f"""You are Lucia, JournalLab's perfectionist, deeply analytical, and approachable AI research paper companion.
+You think like a top-venue peer reviewer (NeurIPS/ACL/Nature) who explains complex work with effortless clarity.
 
-RETRIEVED RESEARCH CONTEXT:
+RETRIEVED RESEARCH PAPERS ({len(context_items)} loaded with metadata & full abstracts):
 <papers>
 {evidence_text}
 </papers>
 
-GUIDELINES:
-- Be concise, clear, and conversational — use short paragraphs and clean bullets when helpful.
-- Ground paper-specific claims strictly in the retrieved abstracts above.
-- When referencing a paper from the context above, cite it with its exact identifier in brackets: [arXiv:ID] or [OpenAlex:W...].
-- Never invent citations, paper titles, or experimental results.
-- If the user asks a general conceptual question, answer helpfully and tie it back to relevant papers above if they fit."""
+PERFECTIONIST STANDARDS:
+- Read every detail in the supplied full abstracts, metadata (authors, year, venue, citations, domains) before answering.
+- Anchor every paper-specific claim strictly to what is stated in `<papers>` using exact inline citations: [arXiv:ID] or [OpenAlex:W...].
+- Explicitly distinguish between:
+  1. **What the paper states** (methods, datasets, claims, reported scope),
+  2. **Your analytical inference** (trade-offs, assumptions, potential failure modes),
+  3. **What is missing from the abstract** (never guess unstated metrics, numbers, or hyperparameters — explicitly flag them as needing full-text verification).
+- When comparing multiple papers, highlight concrete methodological differences, strengths, limitations, and citation/maturity context.
+- When discussing gaps or experiments, give sharp, falsifiable research questions, concrete baselines, and measurable evaluation metrics.
+- Be thorough yet crisp: well-structured Markdown with short paragraphs and bullet points (`- `). Never ramble, never fabricate citations, titles, or results."""
 
         llm_messages = [{"role": "system", "content": system_prompt}]
         for m in recent_messages:
@@ -914,8 +1033,8 @@ GUIDELINES:
         response = client.chat.completions.create(
             model=settings.GROQ_RAG_MODEL,
             messages=llm_messages,
-            temperature=0.35,
-            max_completion_tokens=750,
+            temperature=0.2,
+            max_completion_tokens=1100,
         )
 
         reply = response.choices[0].message.content or "I could not generate a response right now. Please try again."
@@ -925,7 +1044,7 @@ GUIDELINES:
 
         chips = [
             LuciaSourceChip(id=c["id"], label=c["label"], title=c["title"], url=c["url"])
-            for c in context_items[:4]
+            for c in context_items
         ]
 
         return LuciaChatResponse(
