@@ -721,7 +721,12 @@ async function openGapExplanation(paper, gap) {
         auditDiv.style.background = "#F4F6FC";
         auditDiv.style.borderRadius = "10px";
         const pills = data.cited_paper_ids
-          .map((id) => `<a class="modal-citation-badge" href="https://arxiv.org/abs/${id}" target="_blank" rel="noopener">arXiv:${id} ↗</a> `)
+          .map((id) => {
+            const isArx = /^\d{4}\.\d{4,5}(?:v\d+)?$/i.test(String(id));
+            const href = isArx ? `https://arxiv.org/abs/${id}` : `https://openalex.org/${id}`;
+            const label = isArx ? `arXiv:${id}` : `OpenAlex:${id}`;
+            return `<a class="modal-citation-badge" href="${href}" target="_blank" rel="noopener">${label} ↗</a> `;
+          })
           .join("");
         auditDiv.innerHTML = `
           <h4 style="margin:0 0 6px; font-size:12px; font-weight:800;">VERIFIED CITATIONS</h4>

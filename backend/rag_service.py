@@ -553,14 +553,59 @@ Generate a complete, reproducible 10-section experimental research plan:
             text = text[start : end + 1]
         return json.loads(text)
 
-    def _get_related_context(self, arxiv_id: str, title: str, abstract: str, top_k: int = 4) -> List[Any]:
-        """Fetch top related papers from local corpus to ground gap explanations."""
+    @staticmethod
+    def _is_arxiv_id(paper_id: str) -> bool:
+        return bool(re.match(r"^\d{4}\.\d{4,5}(?:v\d+)?$", str(paper_id).strip(), flags=re.IGNORECASE))
+
+    def _get_related_context(self, arxiv_id: str, title: str, abstract: str, top_k: int = 4) -> List[Dict[str, str]]:
+        """
+        Fetch related papers for grounding gap explanations:
+        - For arXiv papers: search the local 4,900-paper hybrid arXiv corpus.
+        - For non-arXiv OpenAlex papers (e.g. W...): query OpenAlex live so biology/medicine/etc.
+          papers never get unrelated CS/AI arXiv citations attached.
+        Returns normalized dicts: {id, label, title, abstract}.
+        """
+        if not self._is_arxiv_id(arxiv_id):
+            try:
+                from backend.openalex_service import search_openalex_papers
+                oa_res = search_openalex_papers(query=title or abstract[:120], top_k=top_k + 1)
+                items: List[Dict[str, str]] = []
+                for p in oa_res.get("results", []):
+                    pid = str(p.openalex_id or p.arxiv_id).strip()
+                    if not pid or pid == arxiv_id:
+                        continue
+                    label = f"arXiv:{pid}" if self._is_arxiv_id(pid) else f"OpenAlex:{pid}"
+                    items.append({
+                        "id": pid,
+                        "label": label,
+                        "title": p.title,
+                        "abstract": (p.abstract or "")[:450],
+                    })
+                    if len(items) >= top_k:
+                        break
+                return items
+            except Exception as exc:
+                logger.debug("OpenAlex related context lookup skipped for %s: %s", arxiv_id, exc)
+                return []
+
         if not retriever.is_ready:
             return []
         try:
             query = arxiv_id if arxiv_id in retriever.id_to_index else f"{title}. {abstract[:300]}"
             res = retriever.search(query, domain="Auto", top_k=top_k)
-            return [p for p in res.get("results", []) if p.arxiv_id != arxiv_id][:top_k]
+            items = []
+            for p in res.get("results", []):
+                if p.arxiv_id == arxiv_id:
+                    continue
+                items.append({
+                    "id": p.arxiv_id,
+                    "label": f"arXiv:{p.arxiv_id}",
+                    "title": p.title,
+                    "abstract": (p.abstract or "")[:450],
+                })
+                if len(items) >= top_k:
+                    break
+            return items
         except Exception as exc:
             logger.debug("Related context lookup skipped for %s: %s", arxiv_id, exc)
             return []
@@ -589,7 +634,7 @@ Generate a complete, reproducible 10-section experimental research plan:
 
         related = self._get_related_context(arxiv_id, clean_title, clean_abstract, top_k=3)
         related_text = "\n".join(
-            f"- [arXiv:{p.arxiv_id}] {p.title}" for p in related
+            f"- [{p['label']}] {p['title']}" for p in related
         ) or "None available."
 
         prompt = f"""Analyze this single research paper and identify exactly 4 specific, concrete research gaps, open limitations, or follow-up opportunities grounded in its title and abstract.
@@ -687,16 +732,16 @@ Rules:
         clean_title = (title or arxiv_id).strip()
         clean_abstract = (abstract or "").strip()
         domains_str = ", ".join(domain_tags or []) or "Computer Science"
-        is_arxiv_paper = bool(re.match(r"^\d{4}\.\d{4,5}(?:v\d+)?$", str(arxiv_id).strip(), flags=re.IGNORECASE))
+        is_arxiv_paper = self._is_arxiv_id(arxiv_id)
         primary_label = f"arXiv:{arxiv_id}" if is_arxiv_paper else f"OpenAlex:{arxiv_id}"
 
-        related = self._get_related_context(arxiv_id, clean_title, clean_abstract, top_k=4)
+        related = self._get_related_context(arxiv_id, clean_title, clean_abstract, top_k=3)
         related_blocks = "\n\n".join(
-            f"[arXiv:{p.arxiv_id}]\nTitle: {p.title}\nAbstract: {p.abstract[:450]}"
+            f"[{p['label']}]\nTitle: {p['title']}\nAbstract: {p['abstract']}"
             for p in related
-        ) or "No additional corpus papers retrieved."
+        ) or "No additional related papers retrieved."
 
-        valid_ids: Set[str] = ({arxiv_id} if is_arxiv_paper else set()) | {p.arxiv_id for p in related}
+        valid_ids: Set[str] = {arxiv_id} | {p["id"] for p in related}
 
         prompt = f"""You are JournalLab's AI research mentor. A researcher clicked on a specific research gap from the paper below and wants a crystal-clear, easy-to-understand explanation.
 
@@ -722,7 +767,7 @@ Explain this gap in 2-3 plain, everyday sentences anyone can understand.
 Explain the real-world or scientific consequence of leaving this unsolved.
 
 ### Connection to This Paper & Related Work
-Cite [{primary_label}] and only exact [arXiv:ID] values from the related literature above if relevant. Clearly distinguish what the abstract states vs. what is inferred as an open opportunity.
+Cite [{primary_label}] and only exact citation IDs from the related literature above (using their exact [arXiv:ID] or [OpenAlex:W...] format). Clearly distinguish what the abstract states vs. what is inferred as an open opportunity.
 
 ### Concrete Research Question
 Give 1 sharp, testable research question a student or researcher could investigate.
@@ -734,7 +779,7 @@ Describe a practical, step-by-step experiment (dataset/setup, baseline, metric) 
 Briefly note rough difficulty (Low / Medium / High), compute needs, and potential payoff.
 
 RULES:
-- Only cite exact [arXiv:ID] identifiers present above.
+- Only cite exact [arXiv:ID] or [OpenAlex:W...] identifiers present above.
 - Do not fabricate results or claim a problem has never been studied.
 - Keep the tone clear, concise, and helpful."""
 
@@ -752,7 +797,9 @@ RULES:
         )
 
         explanation = response.choices[0].message.content or "No explanation generated."
-        cited_ids = set(re.findall(r"arXiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?", explanation, flags=re.IGNORECASE))
+        cited_arxiv = set(re.findall(r"arXiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?", explanation, flags=re.IGNORECASE))
+        cited_oa = set(re.findall(r"OpenAlex:\s*(W\d+)", explanation, flags=re.IGNORECASE))
+        cited_ids = cited_arxiv | cited_oa
 
         return PaperGapExplainResponse(
             arxiv_id=arxiv_id,
