@@ -1500,6 +1500,118 @@ mark.matched-term {
 
 .modal-loading { text-align: center; padding: 40px 10px; }
 
+/* ==========================================================================
+   Opening Book & Page-Turn Loader Animation (GPU-accelerated pure CSS)
+   ========================================================================== */
+.book-loader {
+  position: relative;
+  width: 84px;
+  height: 58px;
+  margin: 0 auto 18px;
+  perspective: 320px;
+  filter: drop-shadow(0 8px 18px rgba(84, 101, 255, 0.22));
+}
+
+.book-loader-sm {
+  width: 64px;
+  height: 44px;
+  margin-bottom: 14px;
+}
+
+.book-page,
+.book-flip {
+  position: absolute;
+  top: 4px;
+  width: calc(50% - 2px);
+  height: calc(100% - 8px);
+  border-radius: 2px 5px 5px 2px;
+  border: 2px solid #5465FF;
+  background: linear-gradient(135deg, #FFFFFF 0%, #EEF2FF 100%);
+  box-sizing: border-box;
+}
+
+.book-page-left {
+  left: 2px;
+  border-radius: 5px 2px 2px 5px;
+  background: linear-gradient(225deg, #FFFFFF 0%, #EEF2FF 100%);
+  transform: rotateY(8deg);
+  transform-origin: right center;
+}
+
+.book-page-right {
+  right: 2px;
+  transform: rotateY(-8deg);
+  transform-origin: left center;
+}
+
+.book-spine {
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  bottom: 3px;
+  width: 4px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #5465FF, #6D28D9);
+  border-radius: 999px;
+  z-index: 6;
+}
+
+.book-flip {
+  right: 2px;
+  transform-origin: left center;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  animation: bookPageFlip 1.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.book-flip::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: 28%;
+  height: 2px;
+  background: rgba(84, 101, 255, 0.25);
+  box-shadow: 0 7px 0 rgba(84, 101, 255, 0.18), 0 14px 0 rgba(109, 40, 217, 0.16);
+  border-radius: 2px;
+}
+
+.book-flip-1 { animation-delay: 0s; border-color: #5465FF; }
+.book-flip-2 { animation-delay: 0.35s; border-color: #6366F1; }
+.book-flip-3 { animation-delay: 0.7s; border-color: #6D28D9; }
+
+@keyframes bookPageFlip {
+  0%   { transform: rotateY(0deg); opacity: 0.95; }
+  12%  { opacity: 1; }
+  55%  { transform: rotateY(-172deg); opacity: 0.92; }
+  80%  { transform: rotateY(-176deg); opacity: 0; }
+  100% { transform: rotateY(-176deg); opacity: 0; }
+}
+
+/* Subtle page-turn entrance when switching between Gaps List & Explanation */
+.page-turn-in {
+  transform-origin: left center;
+  animation: viewPageTurn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes viewPageTurn {
+  from {
+    opacity: 0;
+    transform: perspective(1000px) rotateY(-14deg) translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) rotateY(0deg) translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-flip,
+  .page-turn-in {
+    animation: none;
+  }
+}
+
 /* Per-Paper Research Gaps Modal */
 .gap-source-banner {
   padding: 10px 14px;

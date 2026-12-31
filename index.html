@@ -110,11 +110,15 @@
       </div>
     </div>
 
-    <!-- Active Loading State with High-Performance Shimmer -->
+    <!-- Active Loading State with Opening Book & Page-Turn Animation -->
     <div class="loading-state" id="loadingState" hidden aria-live="polite">
-      <div class="spinner-container">
-        <div class="spinner"></div>
-        <div class="spinner-glow"></div>
+      <div class="book-loader" aria-hidden="true">
+        <div class="book-spine"></div>
+        <div class="book-page book-page-left"></div>
+        <div class="book-page book-page-right"></div>
+        <div class="book-flip book-flip-1"></div>
+        <div class="book-flip book-flip-2"></div>
+        <div class="book-flip book-flip-3"></div>
       </div>
       <p class="loading-msg" id="loadingMsg">Executing hybrid retrieval across 4,900 papers...</p>
 
@@ -231,7 +235,14 @@
       </div>
       <div class="modal-body" id="aiModalBody">
         <div class="modal-loading" id="aiModalLoading">
-          <div class="spinner"></div>
+          <div class="book-loader book-loader-sm" aria-hidden="true">
+            <div class="book-spine"></div>
+            <div class="book-page book-page-left"></div>
+            <div class="book-page book-page-right"></div>
+            <div class="book-flip book-flip-1"></div>
+            <div class="book-flip book-flip-2"></div>
+            <div class="book-flip book-flip-3"></div>
+          </div>
           <p>Analyzing literature with Groq RAG...</p>
         </div>
         <div class="modal-content" id="aiModalContent"></div>
@@ -294,7 +305,14 @@
       </div>
       <div class="modal-body" id="gapsModalBody">
         <div class="modal-loading" id="gapsModalLoading" hidden>
-          <div class="spinner"></div>
+          <div class="book-loader book-loader-sm" aria-hidden="true">
+            <div class="book-spine"></div>
+            <div class="book-page book-page-left"></div>
+            <div class="book-page book-page-right"></div>
+            <div class="book-flip book-flip-1"></div>
+            <div class="book-flip book-flip-2"></div>
+            <div class="book-flip book-flip-3"></div>
+          </div>
           <p id="gapsLoadingText">Extracting research gaps from this paper...</p>
         </div>
         <div id="gapsListView">
@@ -309,7 +327,14 @@
           </div>
           <h3 class="gap-explain-heading" id="gapExplainHeading"></h3>
           <div class="modal-loading" id="gapExplainLoading" hidden>
-            <div class="spinner"></div>
+            <div class="book-loader book-loader-sm" aria-hidden="true">
+              <div class="book-spine"></div>
+              <div class="book-page book-page-left"></div>
+              <div class="book-page book-page-right"></div>
+              <div class="book-flip book-flip-1"></div>
+              <div class="book-flip book-flip-2"></div>
+              <div class="book-flip book-flip-3"></div>
+            </div>
             <p>Generating explanation with Groq AI...</p>
           </div>
           <div class="modal-content" id="gapExplainContent"></div>

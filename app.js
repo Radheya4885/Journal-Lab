@@ -554,12 +554,22 @@ let currentGapsPaper = null;
 let currentGapMarkdown = "";
 let currentGapSlug = "research_gap";
 
+function triggerPageTurn(el) {
+  if (!el) return;
+  el.classList.remove("page-turn-in");
+  void el.offsetWidth;
+  el.classList.add("page-turn-in");
+}
+
 function showGapsListView() {
   const listView = $("gapsListView");
   const explainView = $("gapExplainView");
   const copyBtn = $("copyGapMdBtn");
   const dlBtn = $("downloadGapMdBtn");
-  if (listView) listView.hidden = false;
+  if (listView) {
+    listView.hidden = false;
+    triggerPageTurn(listView);
+  }
   if (explainView) explainView.hidden = true;
   if (copyBtn) copyBtn.hidden = true;
   if (dlBtn) dlBtn.hidden = true;
@@ -674,7 +684,10 @@ async function openGapExplanation(paper, gap) {
   const dlBtn = $("downloadGapMdBtn");
 
   if (listView) listView.hidden = true;
-  if (explainView) explainView.hidden = false;
+  if (explainView) {
+    explainView.hidden = false;
+    triggerPageTurn(explainView);
+  }
   if (explainHeading) explainHeading.textContent = gap.title;
   if (explainContent) explainContent.innerHTML = "";
   if (copyBtn) copyBtn.hidden = true;
@@ -1307,10 +1320,12 @@ function renderMarkdown(md) {
   html = html.replace(/^&gt; (.*$)/gim, "<blockquote>$1</blockquote>");
 
   // Sub-bullets (indented)
-  html = html.replace(/^  \- (.*$)/gim, "<li style='margin-left:22px; list-style-type:circle;'>$1</li>");
+  html = html.replace(/^  [\-\*] (.*$)/gim, "<li style='margin-left:22px; list-style-type:circle;'>$1</li>");
 
-  // Main bullets
-  html = html.replace(/^\- (.*$)/gim, "<li>$1</li>");
+  // Main bullets (supports both '- ' and '* ')
+  html = html.replace(/^[\-\*] (.*$)/gim, "<li>$1</li>");
+  // Handle inline bullet markers like "High. * Compute Needs:" emitted by LLMs
+  html = html.replace(/([.?!])\s+\*\s+(<strong>)/gim, "$1<br>• $2");
   html = html.replace(/(<li>.*<\/li>)/gims, "<ul>$1</ul>");
 
   // Paragraphs
