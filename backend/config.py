@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     # Optional OpenAlex API key (anonymous free tier works with no key; key boosts daily quota)
     OPENALEX_API_KEY: str = os.getenv("OPENALEX_API_KEY", "")
 
+    # Optional ElevenLabs TTS integration for Lucia voice replies
+    ELEVENLABS_API_KEY: str = os.getenv("ELEVENLABS_API_KEY", "")
+    ELEVENLABS_VOICE_ID: str = os.getenv("ELEVENLABS_VOICE_ID", "EXAVITQu4vr4xnSDxMaL")  # Sarah (warm female voice)
+    ELEVENLABS_MODEL_ID: str = os.getenv("ELEVENLABS_MODEL_ID", "eleven_flash_v2_5")
+
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",

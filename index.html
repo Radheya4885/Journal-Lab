@@ -358,6 +358,10 @@
           </div>
         </div>
         <div class="lucia-header-actions">
+          <label class="lucia-source-toggle" title="Automatically speak Lucia's replies aloud (ElevenLabs AI voice)">
+            <input type="checkbox" id="luciaAutoSpeak" />
+            <span>🔊 Voice</span>
+          </label>
           <label class="lucia-source-toggle" title="Toggle grounding between local 4,900 arXiv index and live OpenAlex search">
             <input type="checkbox" id="luciaUseOpenAlex" />
             <span>OpenAlex Live</span>
@@ -373,7 +377,14 @@
         <button type="button" class="lucia-starter-chip" data-lucia-prompt="Help me pick a strong, feasible research gap for a student paper on LLMs">Find a feasible research gap</button>
       </div>
       <form class="lucia-input-bar" id="luciaForm">
-        <textarea id="luciaInput" rows="1" placeholder="Ask Lucia about any paper, paste an arXiv ID (e.g. 2006.07909), or discuss an idea..." maxlength="2000"></textarea>
+        <button type="button" class="lucia-mic-btn" id="luciaMicBtn" title="Speak your question to Lucia" aria-label="Voice input">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="22" />
+          </svg>
+        </button>
+        <textarea id="luciaInput" rows="1" placeholder="Ask Lucia by typing or clicking the mic..." maxlength="2000"></textarea>
         <button type="submit" class="search-button lucia-send-btn" id="luciaSendBtn">Send ↗</button>
       </form>
     </div>

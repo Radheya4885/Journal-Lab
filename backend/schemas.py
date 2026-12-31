@@ -169,3 +169,8 @@ class LuciaChatResponse(BaseModel):
     model: str
     cited_paper_ids: list[str] = Field(default_factory=list)
     context_papers: list[LuciaSourceChip] = Field(default_factory=list)
+
+
+class LuciaTTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=3000)
+    voice_id: Optional[str] = None

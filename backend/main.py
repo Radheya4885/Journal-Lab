@@ -1,7 +1,10 @@
 import logging
+import os
+import re
 from contextlib import asynccontextmanager
 from typing import Any, Dict, Optional
 
+import requests
 from fastapi import FastAPI, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -25,6 +28,7 @@ from backend.schemas import (
     HealthResponse,
     LuciaChatRequest,
     LuciaChatResponse,
+    LuciaTTSRequest,
     PaperGapExplainRequest,
     PaperGapExplainResponse,
     PaperGapListRequest,
@@ -402,6 +406,76 @@ def lucia_chat(req: LuciaChatRequest) -> LuciaChatResponse:
     except Exception as exc:
         logger.exception("Lucia chat error: %s", exc)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+
+
+def _strip_markdown_for_speech(text: str, max_chars: int = 1100) -> str:
+    """Clean Markdown, citations, and URLs so Lucia reads naturally aloud."""
+    t = re.sub(r"```[\s\S]*?```", " ", text)
+    t = re.sub(r"\[?(?:arXiv|OpenAlex):\s*[A-Za-z0-9.]+\]?", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"https?://\S+", "", t)
+    t = re.sub(r"^#{1,6}\s+", "", t, flags=re.MULTILINE)
+    t = re.sub(r"[\*_`>~]", "", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    if len(t) > max_chars:
+        cut = t[:max_chars].rsplit(".", 1)[0].strip()
+        t = (cut + ".") if len(cut) > 80 else t[:max_chars].rsplit(" ", 1)[0] + "..."
+    return t
+
+
+@app.post("/api/lucia/tts", tags=["AI Research"])
+def lucia_tts(req: LuciaTTSRequest) -> Response:
+    """Synthesize Lucia's spoken reply as MP3 audio via ElevenLabs."""
+    api_key = settings.ELEVENLABS_API_KEY or os.environ.get("ELEVENLABS_API_KEY", "")
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ELEVENLABS_API_KEY is not configured on the server.",
+        )
+
+    spoken_text = _strip_markdown_for_speech(req.text)
+    if not spoken_text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No speakable text provided.")
+
+    voice_id = (req.voice_id or settings.ELEVENLABS_VOICE_ID or "EXAVITQu4vr4xnSDxMaL").strip()
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+    payload = {
+        "text": spoken_text,
+        "model_id": settings.ELEVENLABS_MODEL_ID or "eleven_flash_v2_5",
+        "voice_settings": {
+            "stability": 0.45,
+            "similarity_boost": 0.78,
+        },
+    }
+    try:
+        resp = requests.post(
+            url,
+            headers={
+                "xi-api-key": api_key,
+                "Accept": "audio/mpeg",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=20,
+        )
+        if resp.status_code != 200:
+            err_msg = f"ElevenLabs returned HTTP {resp.status_code}"
+            try:
+                detail = resp.json().get("detail", {})
+                if isinstance(detail, dict) and detail.get("message"):
+                    err_msg = detail["message"]
+            except Exception:
+                pass
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=err_msg)
+        return Response(
+            content=resp.content,
+            media_type="audio/mpeg",
+            headers={"X-TTS-Provider": "elevenlabs"},
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("ElevenLabs TTS error: %s", exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"TTS failed: {exc}")
 
 
 # --- Frontend Direct Delivery Routes ---

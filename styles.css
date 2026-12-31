@@ -2089,6 +2089,65 @@ mark.matched-term {
   flex-shrink: 0;
 }
 
+.lucia-mic-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #F8FAFC;
+  color: #5B21B6;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.lucia-mic-btn:hover {
+  background: rgba(109, 40, 217, 0.1);
+  border-color: rgba(109, 40, 217, 0.35);
+}
+
+.lucia-mic-btn.recording {
+  background: #EF4444;
+  border-color: #DC2626;
+  color: #FFFFFF;
+  animation: luciaMicPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes luciaMicPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+  50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+}
+
+.lucia-msg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.lucia-speak-btn {
+  border: 1px solid rgba(109, 40, 217, 0.2);
+  background: rgba(109, 40, 217, 0.06);
+  color: #5B21B6;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lucia-speak-btn:hover,
+.lucia-speak-btn.playing {
+  background: #6D28D9;
+  color: #FFFFFF;
+  border-color: #6D28D9;
+}
+
 /* ==========================================================================
    Figure Modal
    ========================================================================== */

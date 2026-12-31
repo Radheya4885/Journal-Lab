@@ -765,10 +765,156 @@ async function openGapExplanation(paper, gap) {
   }
 }
 
-// Lucia AI Research Paper Companion Chat
+// Lucia AI Research Paper Companion Chat + Voice (ElevenLabs TTS + Web Speech Mic)
 let luciaHistory = [];
 let luciaPinnedPaper = null;
 let luciaBusy = false;
+let luciaCurrentAudio = null;
+let luciaCurrentSpeakBtn = null;
+let luciaRecognition = null;
+let luciaIsRecording = false;
+let luciaNotifiedFallback = false;
+
+function stopLuciaSpeech() {
+  if (luciaCurrentAudio) {
+    luciaCurrentAudio.pause();
+    luciaCurrentAudio.src = "";
+    luciaCurrentAudio = null;
+  }
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  if (luciaCurrentSpeakBtn) {
+    luciaCurrentSpeakBtn.classList.remove("playing");
+    luciaCurrentSpeakBtn.textContent = "🔊 Listen";
+    luciaCurrentSpeakBtn = null;
+  }
+}
+
+function stripTextForSpeech(text) {
+  return String(text || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\[?(?:arXiv|OpenAlex):\s*[A-Za-z0-9.]+\]?/gi, "")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/[\*_`>~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function speakWithBrowserFallback(text, btn) {
+  if (!("speechSynthesis" in window)) {
+    showToast("Voice playback unavailable in this browser.");
+    return;
+  }
+  const clean = stripTextForSpeech(text).slice(0, 900);
+  const utter = new SpeechSynthesisUtterance(clean);
+  const voices = window.speechSynthesis.getVoices() || [];
+  const preferred = voices.find((v) => /female|samantha|zira|victoria|aria|jenny|ava/i.test(v.name));
+  if (preferred) utter.voice = preferred;
+  utter.rate = 1.02;
+  utter.onend = () => stopLuciaSpeech();
+  utter.onerror = () => stopLuciaSpeech();
+  if (btn) {
+    btn.classList.add("playing");
+    btn.textContent = "⏹ Stop";
+    luciaCurrentSpeakBtn = btn;
+  }
+  window.speechSynthesis.speak(utter);
+}
+
+async function speakLuciaText(text, btn = null) {
+  const wasSameBtn = btn && luciaCurrentSpeakBtn === btn;
+  stopLuciaSpeech();
+  if (wasSameBtn) return;
+
+  if (btn) {
+    btn.classList.add("playing");
+    btn.textContent = "⏳ Loading...";
+    luciaCurrentSpeakBtn = btn;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/lucia/tts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `TTS error (${res.status})`);
+    }
+    const blob = await res.blob();
+    const audioUrl = URL.createObjectURL(blob);
+    const audio = new Audio(audioUrl);
+    luciaCurrentAudio = audio;
+    if (btn) btn.textContent = "⏹ Stop";
+    audio.onended = () => {
+      URL.revokeObjectURL(audioUrl);
+      stopLuciaSpeech();
+    };
+    audio.onerror = () => {
+      URL.revokeObjectURL(audioUrl);
+      stopLuciaSpeech();
+    };
+    await audio.play();
+  } catch (err) {
+    if (!luciaNotifiedFallback) {
+      luciaNotifiedFallback = true;
+      showToast("ElevenLabs voice permission needed — using browser voice fallback.");
+    }
+    stopLuciaSpeech();
+    speakWithBrowserFallback(text, btn);
+  }
+}
+
+function toggleLuciaMic() {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const micBtn = $("luciaMicBtn");
+  const input = $("luciaInput");
+  if (!SpeechRec) {
+    showToast("Voice input requires Chrome or Edge browser.");
+    return;
+  }
+  if (luciaIsRecording && luciaRecognition) {
+    luciaRecognition.stop();
+    return;
+  }
+  stopLuciaSpeech();
+  luciaRecognition = new SpeechRec();
+  luciaRecognition.lang = "en-US";
+  luciaRecognition.interimResults = true;
+  luciaRecognition.continuous = false;
+  let finalTranscript = "";
+
+  luciaRecognition.onstart = () => {
+    luciaIsRecording = true;
+    if (micBtn) micBtn.classList.add("recording");
+    if (input) input.placeholder = "Listening... speak your question";
+  };
+  luciaRecognition.onresult = (event) => {
+    let interim = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const t = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalTranscript += t;
+      else interim += t;
+    }
+    if (input) input.value = (finalTranscript || interim).trim();
+  };
+  luciaRecognition.onerror = (event) => {
+    if (event.error !== "no-speech") {
+      showToast(`Mic error: ${event.error}`);
+    }
+  };
+  luciaRecognition.onend = () => {
+    luciaIsRecording = false;
+    if (micBtn) micBtn.classList.remove("recording");
+    if (input) input.placeholder = "Ask Lucia by typing or clicking the mic...";
+    const spoken = (input && input.value.trim()) || "";
+    if (spoken) sendLuciaMessage(spoken);
+  };
+  luciaRecognition.start();
+}
 
 function appendLuciaMessage(role, content, contextPapers = []) {
   const container = $("luciaMessages");
@@ -786,13 +932,22 @@ function appendLuciaMessage(role, content, contextPapers = []) {
     sourcesHtml = `<div class="lucia-sources"><span class="lucia-sources-label">Sources:</span>${chips}</div>`;
   }
 
-  bubble.innerHTML = `<div class="lucia-msg-label">${label}</div>${bodyHtml}${sourcesHtml}`;
+  const headerHtml = role === "assistant"
+    ? `<div class="lucia-msg-header"><div class="lucia-msg-label">${label}</div><button type="button" class="lucia-speak-btn" title="Listen with Lucia's voice">🔊 Listen</button></div>`
+    : `<div class="lucia-msg-label">${label}</div>`;
+
+  bubble.innerHTML = `${headerHtml}${bodyHtml}${sourcesHtml}`;
+  const speakBtn = bubble.querySelector(".lucia-speak-btn");
+  if (speakBtn) {
+    speakBtn.addEventListener("click", () => speakLuciaText(content, speakBtn));
+  }
   container.appendChild(bubble);
   container.scrollTop = container.scrollHeight;
-  return bubble;
+  return { bubble, speakBtn };
 }
 
 function resetLuciaChat() {
+  stopLuciaSpeech();
   luciaHistory = [];
   const container = $("luciaMessages");
   if (container) container.innerHTML = "";
@@ -866,8 +1021,11 @@ async function sendLuciaMessage(text) {
     }
     const data = await res.json();
     typingBubble.remove();
-    appendLuciaMessage("assistant", data.reply, data.context_papers || []);
+    const rendered = appendLuciaMessage("assistant", data.reply, data.context_papers || []);
     luciaHistory.push({ role: "assistant", content: data.reply });
+    if ($("luciaAutoSpeak") && $("luciaAutoSpeak").checked && rendered) {
+      speakLuciaText(data.reply, rendered.speakBtn);
+    }
   } catch (err) {
     typingBubble.remove();
     appendLuciaMessage("assistant", `Sorry, I ran into an issue: ${err.message}`);
@@ -1528,7 +1686,13 @@ document.addEventListener("DOMContentLoaded", () => {
     $("openLuciaTryBtn").addEventListener("click", () => openLuciaModal(null));
   }
   if ($("closeLuciaModalBtn")) {
-    $("closeLuciaModalBtn").addEventListener("click", () => ($("luciaModal").hidden = true));
+    $("closeLuciaModalBtn").addEventListener("click", () => {
+      stopLuciaSpeech();
+      $("luciaModal").hidden = true;
+    });
+  }
+  if ($("luciaMicBtn")) {
+    $("luciaMicBtn").addEventListener("click", toggleLuciaMic);
   }
   if ($("luciaClearBtn")) {
     $("luciaClearBtn").addEventListener("click", resetLuciaChat);
@@ -1619,12 +1783,18 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if ($("luciaModal")) {
     $("luciaModal").addEventListener("click", (e) => {
-      if (e.target === $("luciaModal")) $("luciaModal").hidden = true;
+      if (e.target === $("luciaModal")) {
+        stopLuciaSpeech();
+        $("luciaModal").hidden = true;
+      }
     });
   }
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if ($("luciaModal") && !$("luciaModal").hidden) $("luciaModal").hidden = true;
+      if ($("luciaModal") && !$("luciaModal").hidden) {
+        stopLuciaSpeech();
+        $("luciaModal").hidden = true;
+      }
       if ($("gapsModal") && !$("gapsModal").hidden) $("gapsModal").hidden = true;
       if ($("aiModal") && !$("aiModal").hidden) $("aiModal").hidden = true;
       if ($("figureModal") && !$("figureModal").hidden) $("figureModal").hidden = true;
