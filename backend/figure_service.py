@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import tarfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -120,14 +121,35 @@ class FigureService:
             score += 6
         if "teaser" in fn or "main" in fn:
             score += 8
-        if any(bad in fn for bad in ["loss", "curve", "roc", "ablation", "acc", "chart", "table", "plot", "bar"]):
+        if any(bad in fn for bad in ["loss", "curve", "roc", "ablation", "acc", "chart", "table", "plot", "bar", "case", "qualitative", "appendix"]):
             score -= 20
-        if any(bad in fn for bad in ["icon", "logo", "bullet", "marker", "avatar"]):
-            score -= 40
+        if any(bad in fn for bad in ["icon", "logo", "bullet", "marker", "avatar", "dot", "badge", "emoji", "arrow", "star"]):
+            score -= 60
         return score
 
-    def to_png(self, image_bytes: bytes, content_type: str = "") -> Optional[bytes]:
-        """Convert arbitrary downloaded image/svg bytes into standard PNG bytes."""
+    def _encode_image(self, im: PILImage.Image) -> bytes:
+        """Encode PIL image as compact WebP (5-15x smaller than PNG for fast serverless transfer)."""
+        buf = BytesIO()
+        try:
+            im.save(buf, format="WEBP", quality=80, method=4)
+            return buf.getvalue()
+        except Exception:
+            buf = BytesIO()
+            im.save(buf, format="JPEG", quality=82, optimize=True)
+            return buf.getvalue()
+
+    def _image_data_uri(self, img_bytes: bytes) -> str:
+        """Build data URI matching actual encoded image header (WebP / JPEG / PNG)."""
+        if img_bytes.startswith(b"RIFF") and b"WEBP" in img_bytes[:16]:
+            mime = "image/webp"
+        elif img_bytes.startswith(b"\xff\xd8\xff"):
+            mime = "image/jpeg"
+        else:
+            mime = "image/png"
+        return f"data:{mime};base64,{base64.b64encode(img_bytes).decode('utf-8')}"
+
+    def to_png(self, image_bytes: bytes, content_type: str = "", min_width: int = 240, min_height: int = 120) -> Optional[bytes]:
+        """Convert downloaded image bytes into a compact, dimension-filtered WebP/JPEG image."""
         content_type = content_type.lower()
         is_svg = "svg" in content_type or image_bytes.lstrip().startswith(b"<svg") or b"<svg" in image_bytes[:500]
 
@@ -135,18 +157,29 @@ class FigureService:
             try:
                 import fitz
                 doc = fitz.open(stream=image_bytes, filetype="svg")
-                pix = doc[0].get_pixmap(matrix=fitz.Matrix(2.0, 2.0), alpha=False)
-                return pix.tobytes("png")
+                pix = doc[0].get_pixmap(matrix=fitz.Matrix(1.6, 1.6), alpha=False)
+                im = PILImage.open(BytesIO(pix.tobytes("png"))).convert("RGB")
+                im.thumbnail((1100, 1100))
+                return self._encode_image(im)
             except Exception:
                 try:
                     import cairosvg
-                    return cairosvg.svg2png(bytestring=image_bytes, output_width=1200)
+                    png = cairosvg.svg2png(bytestring=image_bytes, output_width=1000)
+                    im = PILImage.open(BytesIO(png)).convert("RGB")
+                    im.thumbnail((1100, 1100))
+                    return self._encode_image(im)
                 except Exception:
-                    pass
+                    return None
 
         try:
             im = PILImage.open(BytesIO(image_bytes))
-            im.thumbnail((1400, 1400))
+            w, h = im.size
+            if w < min_width or h < min_height:
+                return None
+            aspect = w / max(h, 1)
+            if aspect > 7.5 or aspect < 0.2:
+                return None
+            im.thumbnail((1100, 1100))
             if im.mode in ("RGBA", "LA"):
                 rgba = im.convert("RGBA")
                 background = PILImage.new("RGB", rgba.size, "white")
@@ -154,10 +187,7 @@ class FigureService:
                 im = background
             else:
                 im = im.convert("RGB")
-
-            buffer = BytesIO()
-            im.save(buffer, format="PNG", optimize=True)
-            return buffer.getvalue()
+            return self._encode_image(im)
         except Exception as e:
             logger.debug("Image conversion failed: %s", e)
             return None
@@ -587,17 +617,17 @@ class FigureService:
         if norm_id in self._memory_cache:
             return self._memory_cache[norm_id]
 
-        # 2. Manifest Cache (<2ms)
+        # Check manifest cache for curated PNGs using MIME-aware helper
         if norm_id in self.manifest_data:
             item = self.manifest_data[norm_id]
             filename = item.get("image_filename") or f"{norm_id}_figure.png"
             img_path = settings.FIGURES_DIR / filename
             if img_path.exists() and img_path.stat().st_size > 0:
-                b64_uri = f"data:image/png;base64,{base64.b64encode(img_path.read_bytes()).decode('utf-8')}"
+                img_bytes = img_path.read_bytes()
                 resp = FigureResponse(
                     arxiv_id=norm_id,
                     caption=item.get("caption", "Paper architecture framework diagram"),
-                    image_data_uri=b64_uri,
+                    image_data_uri=self._image_data_uri(img_bytes),
                     fetch_mode=item.get("fetch_mode", "Verified arXiv figure"),
                     paper_url=item.get("paper_url", f"https://arxiv.org/abs/{norm_id}"),
                     explanation=item.get("short_explanation") or self._default_explanation(title or norm_id),
@@ -607,17 +637,17 @@ class FigureService:
 
         # 3. Disk Cache (<5ms) — only used for real scraped figures, not generated schematics
         # Check writable cache dir first (e.g. /tmp on Vercel), then bundled read-only FIGURES_DIR
-        cache_img = settings.CACHE_FIGURES_DIR / f"{norm_id}_figure.png"
+        cache_img = settings.CACHE_FIGURES_DIR / f"{norm_id}_figure.webp"
         sentinel = settings.CACHE_FIGURES_DIR / f"{norm_id}_figure.fallback"
         readonly_img = settings.FIGURES_DIR / f"{norm_id}_figure.png"
         readonly_sentinel = settings.FIGURES_DIR / f"{norm_id}_figure.fallback"
         for img_candidate, sent_candidate in [(cache_img, sentinel), (readonly_img, readonly_sentinel)]:
             if img_candidate.exists() and img_candidate.stat().st_size > 0 and not sent_candidate.exists():
-                b64_uri = f"data:image/png;base64,{base64.b64encode(img_candidate.read_bytes()).decode('utf-8')}"
+                img_bytes = img_candidate.read_bytes()
                 resp = FigureResponse(
                     arxiv_id=norm_id,
                     caption="Paper architecture framework diagram",
-                    image_data_uri=b64_uri,
+                    image_data_uri=self._image_data_uri(img_bytes),
                     fetch_mode="Cached Figure",
                     paper_url=f"https://arxiv.org/abs/{norm_id}",
                     explanation=self._default_explanation(title or norm_id),
@@ -625,34 +655,55 @@ class FigureService:
                 self._memory_cache[norm_id] = resp
                 return resp
 
-        # 4. Multi-Source Web Scraper Cascade
-        # 4a. Scrape original LaTeX source archive (Author's exact figure files)
-        fig_data = self.scrape_arxiv_source_archive(norm_id)
+        # 4. Non-arXiv IDs (e.g. OpenAlex W...): skip slow futile arXiv scraping and return instant schematic
+        if not re.match(r"^\d{4}\.\d{4,5}(?:v\d+)?$", norm_id, flags=re.IGNORECASE):
+            fallback_img = self.generate_paper_schematic_png(norm_id, title=title, abstract=abstract)
+            return FigureResponse(
+                arxiv_id=norm_id,
+                caption="Generated methodological architecture overview (OpenAlex work without an arXiv source figure)",
+                image_data_uri=self._image_data_uri(fallback_img),
+                fetch_mode="Generated Architecture Overview",
+                paper_url=f"https://openalex.org/{norm_id}" if norm_id.startswith("W") else f"https://arxiv.org/abs/{norm_id}",
+                explanation=self._default_explanation(title or norm_id),
+            )
 
-        # 4b. Scrape arXiv HTML5 & ar5iv figures
+        # 5. Fast parallel scrape: arXiv HTML5 + Hugging Face Papers first (usually <1-2s!)
+        fig_data = None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = {
+                pool.submit(self.scrape_arxiv_html, norm_id): "html",
+                pool.submit(self.scrape_huggingface_papers, norm_id): "hf",
+            }
+            for fut in as_completed(futures):
+                try:
+                    res = fut.result()
+                except Exception:
+                    res = None
+                if res and "png_bytes" in res:
+                    fig_data = res
+                    # Prefer HTML figure (has real caption); if HF finishes first, keep looking briefly
+                    if futures[fut] == "html":
+                        break
+
+        # 6. Fallback: arXiv source tarball (strictly filtered for real architecture images)
         if not fig_data:
-            fig_data = self.scrape_arxiv_html(norm_id)
+            fig_data = self.scrape_arxiv_source_archive(norm_id)
 
-        # 4c. Scrape Hugging Face Papers architecture teasers
-        if not fig_data:
-            fig_data = self.scrape_huggingface_papers(norm_id)
-
-        # 4d. Extract from arXiv PDF via PyMuPDF
+        # 7. Fallback: PDF extraction (when PyMuPDF is installed)
         if not fig_data:
             fig_data = self.extract_pdf_figure(norm_id)
 
         if fig_data and "png_bytes" in fig_data:
-            png_bytes = fig_data["png_bytes"]
+            img_bytes = fig_data["png_bytes"]
             try:
-                cache_img.write_bytes(png_bytes)
+                cache_img.write_bytes(img_bytes)
             except Exception as e:
                 logger.warning("Could not write figure cache for %s: %s", norm_id, e)
 
-            b64_uri = f"data:image/png;base64,{base64.b64encode(png_bytes).decode('utf-8')}"
             resp = FigureResponse(
                 arxiv_id=norm_id,
                 caption=fig_data.get("caption", "Paper architecture diagram"),
-                image_data_uri=b64_uri,
+                image_data_uri=self._image_data_uri(img_bytes),
                 fetch_mode=fig_data.get("fetch_mode", "Scraped arXiv Architecture"),
                 paper_url=f"https://arxiv.org/abs/{norm_id}",
                 explanation=self._default_explanation(title or norm_id),
@@ -660,22 +711,19 @@ class FigureService:
             self._memory_cache[norm_id] = resp
             return resp
 
-        # 5. Generated schematic fallback — NOT cached to disk or memory so retry always re-attempts live scraping
+        # 8. Generated schematic fallback (single call, not cached to memory so retry re-attempts live scraping)
         logger.info("No real figure found for %s — returning generated schematic (not cached).", norm_id)
-        # Write a sentinel file so the disk-cache step knows this is a fallback, not a real figure
+        fallback_png = self.generate_paper_schematic_png(norm_id, title=title, abstract=abstract)
         try:
             sentinel.touch(exist_ok=True)
-            cache_img.write_bytes(self.generate_paper_schematic_png(norm_id, title=title, abstract=abstract))
+            cache_img.write_bytes(fallback_png)
         except Exception:
             pass
 
-        fallback_png = self.generate_paper_schematic_png(norm_id, title=title, abstract=abstract)
-        b64_uri = f"data:image/png;base64,{base64.b64encode(fallback_png).decode('utf-8')}"
-        # Do NOT store in self._memory_cache so the next click retries live sources
         return FigureResponse(
             arxiv_id=norm_id,
             caption="No architecture diagram found — showing generated pipeline schematic",
-            image_data_uri=b64_uri,
+            image_data_uri=self._image_data_uri(fallback_png),
             fetch_mode="Generated Schematic (diagram not found in paper)",
             paper_url=f"https://arxiv.org/abs/{norm_id}",
             explanation=self._default_explanation(title or norm_id),

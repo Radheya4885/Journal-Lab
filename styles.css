@@ -1712,6 +1712,9 @@ mark.matched-term {
   transform: scale(1.05);
 }
 
+/* Ensure HTML hidden attribute always overrides component display rules (e.g. .figure-img) */
+[hidden] { display: none !important; }
+
 /* ==========================================================================
    Figure Modal
    ========================================================================== */

@@ -1,5 +1,6 @@
 import logging
-from typing import Any, Dict, List, Optional
+import time
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
@@ -14,6 +15,15 @@ OPENALEX_SELECT = (
     "open_access,primary_location,best_oa_location,authorships,"
     "abstract_inverted_index,topics,ids,relevance_score"
 )
+
+# Reuse TCP/TLS connections across warm requests + short in-memory TTL cache
+_OA_SESSION = requests.Session()
+_OA_SESSION.headers.update({
+    "User-Agent": "JournalLab/1.0 (https://journal-lab.vercel.app; mailto:journallab@users.noreply.github.com)"
+})
+_OA_CACHE: Dict[Tuple[str, int, str], Tuple[float, Dict[str, Any]]] = {}
+_OA_CACHE_TTL = 300.0  # 5 minutes
+_OA_CACHE_MAX = 64
 
 
 def decode_inverted_abstract(inverted_index: Optional[Dict[str, List[int]]]) -> str:
@@ -150,24 +160,27 @@ def search_openalex_papers(query: str, top_k: int = 10, domain: str = "Auto") ->
     if not clean_query:
         raise ValueError("Query cannot be empty.")
 
+    clamped_k = max(1, min(int(top_k), 25))
+    cache_key = (clean_query.lower(), clamped_k, domain)
+    now = time.monotonic()
+    cached = _OA_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _OA_CACHE_TTL:
+        return cached[1]
+
     search_terms = clean_query
     if domain and domain not in ("Auto", "All domains", "Other / Interdisciplinary"):
         search_terms = f"{clean_query} {domain}"
 
     params: Dict[str, Any] = {
         "search": search_terms,
-        "per-page": max(1, min(int(top_k), 25)),
+        "per-page": clamped_k,
         "filter": "open_access.is_oa:true",
         "select": OPENALEX_SELECT,
     }
     if settings.OPENALEX_API_KEY:
         params["api_key"] = settings.OPENALEX_API_KEY
 
-    headers = {
-        "User-Agent": "JournalLab/1.0 (https://journal-lab.vercel.app; mailto:journallab@users.noreply.github.com)"
-    }
-
-    resp = requests.get(OPENALEX_API_URL, params=params, headers=headers, timeout=12)
+    resp = _OA_SESSION.get(OPENALEX_API_URL, params=params, timeout=10)
     if resp.status_code == 429:
         raise RuntimeError("OpenAlex daily free rate limit reached. Try again later or configure OPENALEX_API_KEY.")
     if resp.status_code != 200:
@@ -178,7 +191,7 @@ def search_openalex_papers(query: str, top_k: int = 10, domain: str = "Auto") ->
     results = [_normalize_work(w, rank=i + 1) for i, w in enumerate(works)]
     total_available = int((payload.get("meta") or {}).get("count") or len(results))
 
-    return {
+    response_obj = {
         "query": clean_query,
         "domain": domain,
         "is_arxiv_id_query": False,
@@ -189,3 +202,8 @@ def search_openalex_papers(query: str, top_k: int = 10, domain: str = "Auto") ->
         "source": "openalex",
         "total_available": total_available,
     }
+    if len(_OA_CACHE) >= _OA_CACHE_MAX:
+        oldest_key = min(_OA_CACHE, key=lambda k: _OA_CACHE[k][0])
+        _OA_CACHE.pop(oldest_key, None)
+    _OA_CACHE[cache_key] = (now, response_obj)
+    return response_obj

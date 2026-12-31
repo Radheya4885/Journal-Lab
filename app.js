@@ -473,7 +473,7 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
         ${pdfUrl ? `<a class="card-link pdf" href="${pdfUrl}" target="_blank" rel="noopener">PDF ↗</a>` : ""}
         <button type="button" class="card-link gaps-btn" data-gaps-id="${paper.arxiv_id}" title="View research gaps from this paper and click any gap for a Groq AI explanation">Research Gaps</button>
         <button type="button" class="card-link analysis-btn" data-analysis-id="${paper.arxiv_id}" title="Analyze Paper Methodology & Research Insights">Analysis</button>
-        ${isArxiv ? `<button type="button" class="card-link figure-btn" data-figure-id="${paper.arxiv_id}">Framework 🖼</button>` : ""}
+        <button type="button" class="card-link figure-btn" data-figure-id="${paper.arxiv_id}">Framework 🖼</button>
       </div>
     </div>
   `;
@@ -1038,9 +1038,10 @@ async function handleGapAnalysis() {
   }
 }
 
-// Architecture Figure Modal
+// Architecture Figure Modal (with client-side cache for instant reopen)
 let currentFigurePaper = null;
 let currentFigureDataUri = null;
+const figureResponseCache = new Map();
 
 function downloadDataUri(filename, dataUri) {
   const a = document.createElement("a");
@@ -1101,29 +1102,35 @@ async function openFigureModal(paper) {
   }, 1200);
 
   try {
-    const qParams = new URLSearchParams({
-      title: paper.title || "",
-      abstract: (paper.abstract || "").slice(0, 400),
-    });
-    const res = await fetch(`${API_BASE}/api/papers/${paper.arxiv_id}/figures?${qParams.toString()}`);
-    clearInterval(stepTimer);
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "No figure could be retrieved.");
+    let data = figureResponseCache.get(paper.arxiv_id);
+    if (!data) {
+      const qParams = new URLSearchParams({
+        title: paper.title || "",
+        abstract: (paper.abstract || "").slice(0, 400),
+      });
+      const res = await fetch(`${API_BASE}/api/papers/${encodeURIComponent(paper.arxiv_id)}/figures?${qParams.toString()}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "No figure could be retrieved.");
+      }
+      data = await res.json();
+      if (!(data.fetch_mode || "").toLowerCase().includes("diagram not found")) {
+        figureResponseCache.set(paper.arxiv_id, data);
+      }
     }
-    const data = await res.json();
+    clearInterval(stepTimer);
     currentFigureDataUri = data.image_data_uri;
 
     if (loader) loader.hidden = true;
     img.hidden = false;
     img.src = data.image_data_uri;
 
-    const isGeneratedSchematic = (data.fetch_mode || "").toLowerCase().includes("generated schematic");
+    const isMissingFallback = (data.fetch_mode || "").toLowerCase().includes("diagram not found");
+    const isOpenAlexOverview = (data.fetch_mode || "").toLowerCase().includes("generated architecture overview");
     const modeText = escapeHtml(data.fetch_mode || "Verified Figure");
     const capText = escapeHtml(data.caption || "Paper Architecture & Framework Diagram");
 
-    if (isGeneratedSchematic) {
+    if (isMissingFallback) {
       // No real figure found — show warning and keep retry button visible
       caption.innerHTML = `
         <div style="background:#78350f22;border:1px solid #d97706;border-radius:8px;padding:10px 14px;margin-bottom:8px;display:flex;align-items:center;gap:10px;">
@@ -1143,11 +1150,16 @@ async function openFigureModal(paper) {
         downloadBtn.disabled = false;
         downloadBtn.onclick = () => {
           const cleanId = String(paper.arxiv_id).replace(/[^a-zA-Z0-9]/g, "_");
-          downloadDataUri(`${cleanId}_framework.png`, currentFigureDataUri);
+          const ext = currentFigureDataUri && currentFigureDataUri.startsWith("data:image/webp")
+            ? "webp"
+            : currentFigureDataUri && currentFigureDataUri.startsWith("data:image/jpeg")
+              ? "jpg"
+              : "png";
+          downloadDataUri(`${cleanId}_framework.${ext}`, currentFigureDataUri);
           showToast("Architecture diagram downloaded!");
         };
       }
-      explainBtn.disabled = false;
+      explainBtn.disabled = isOpenAlexOverview;
     }
   } catch (err) {
     clearInterval(stepTimer);

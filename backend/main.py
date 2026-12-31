@@ -2,8 +2,9 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any, Dict, Optional
 
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import FastAPI, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -62,7 +63,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Enable CORS for local development and file:// origins
+# Enable CORS and GZip compression for faster API responses
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -107,9 +109,10 @@ def health_check() -> HealthResponse:
 
 
 @app.get("/api/domains", response_model=DomainListResponse, tags=["Search"])
-def get_supported_domains() -> DomainListResponse:
+def get_supported_domains(response: Response) -> DomainListResponse:
     """Return all supported research domain categories."""
     _ensure_ready()
+    response.headers["Cache-Control"] = "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
     return DomainListResponse(domains=retriever.get_supported_domains())
 
 
@@ -299,16 +302,20 @@ def plan_experiment(req: ExperimentPlanRequest) -> ExperimentPlanResponse:
 @app.get("/api/papers/{arxiv_id}/figures", response_model=FigureResponse, tags=["Multimodal"])
 def get_paper_figure(
     arxiv_id: str,
+    response: Response,
     title: Optional[str] = Query(default=None),
     abstract: Optional[str] = Query(default=None),
 ) -> FigureResponse:
-    """Extract or retrieve the architecture/framework figure for an arXiv paper."""
+    """Extract or retrieve the architecture/framework figure for a paper."""
     fig = figure_service.get_paper_figure(arxiv_id, title=title or "", abstract=abstract or "")
     if fig is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Could not extract a diagram or preview page for paper arXiv:{arxiv_id}.",
+            detail=f"Could not extract a diagram or preview page for paper {arxiv_id}.",
         )
+    # Cache real figures at Vercel Edge CDN for 24h so repeat loads take ~50ms
+    if "generated schematic" not in (fig.fetch_mode or "").lower():
+        response.headers["Cache-Control"] = "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
     return fig
 
 
