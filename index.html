@@ -269,6 +269,46 @@
     </div>
   </div>
 
+  <!-- Per-Paper Research Gaps Modal (Clickable Gaps -> Groq Explanation) -->
+  <div class="modal-backdrop" id="gapsModal" hidden role="dialog" aria-modal="true" aria-labelledby="gapsModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <span class="modal-tag" id="gapsModalTag">RESEARCH GAPS</span>
+          <h2 class="modal-title" id="gapsModalTitle">Paper Research Gaps</h2>
+        </div>
+        <div class="modal-header-actions" style="display:flex; align-items:center; gap:8px;">
+          <button type="button" class="secondary-btn btn-sm" id="copyGapMdBtn" title="Copy explanation as Markdown" hidden>Copy (.md)</button>
+          <button type="button" class="secondary-btn btn-sm" id="downloadGapMdBtn" title="Download explanation as Markdown" hidden>Download (.md)</button>
+          <button type="button" class="modal-close" id="closeGapsModalBtn" aria-label="Close modal">&times;</button>
+        </div>
+      </div>
+      <div class="modal-body" id="gapsModalBody">
+        <div class="modal-loading" id="gapsModalLoading" hidden>
+          <div class="spinner"></div>
+          <p id="gapsLoadingText">Extracting research gaps from this paper...</p>
+        </div>
+        <div id="gapsListView">
+          <div class="gap-source-banner" id="gapsSourceBanner" hidden></div>
+          <p class="gaps-instruction" id="gapsInstruction">Click any research gap below to get a detailed explanation powered by Groq AI.</p>
+          <div class="gaps-list" id="gapsListContainer"></div>
+        </div>
+        <div id="gapExplainView" hidden>
+          <div class="gap-explain-topbar">
+            <button type="button" class="secondary-btn btn-sm gap-back-btn" id="backToGapsListBtn">← Back to Gaps List</button>
+            <span class="gap-explain-badge" id="gapExplainBadge">Explained by Groq AI</span>
+          </div>
+          <h3 class="gap-explain-heading" id="gapExplainHeading"></h3>
+          <div class="modal-loading" id="gapExplainLoading" hidden>
+            <div class="spinner"></div>
+            <p>Generating explanation with Groq AI...</p>
+          </div>
+          <div class="modal-content" id="gapExplainContent"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="gradient-wave-bg.js"></script>
   <script src="app.js"></script>

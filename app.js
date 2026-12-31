@@ -413,6 +413,7 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
       <div class="card-links">
         <a class="card-link" href="https://arxiv.org/abs/${paper.arxiv_id}" target="_blank" rel="noopener">arXiv ↗</a>
         <a class="card-link pdf" href="${paper.pdf_url || `https://arxiv.org/pdf/${paper.arxiv_id}`}" target="_blank" rel="noopener">PDF ↗</a>
+        <button type="button" class="card-link gaps-btn" data-gaps-id="${paper.arxiv_id}" title="View research gaps from this paper and click any gap for a Groq AI explanation">Research Gaps</button>
         <button type="button" class="card-link analysis-btn" data-analysis-id="${paper.arxiv_id}" title="Analyze Paper Methodology & Research Insights">Analysis</button>
         <button type="button" class="card-link figure-btn" data-figure-id="${paper.arxiv_id}">Framework 🖼</button>
       </div>
@@ -437,6 +438,11 @@ function createPaperCard(paper, displayRank, cardIndex = 0, options = {}) {
       showToast(`Saved [${paper.arxiv_id}] to your collection.`);
     }
   });
+
+  const gapsBtn = card.querySelector(`[data-gaps-id="${paper.arxiv_id}"]`);
+  if (gapsBtn) {
+    gapsBtn.addEventListener("click", () => openPaperGapsModal(paper));
+  }
 
   const analysisBtn = card.querySelector(`[data-analysis-id="${paper.arxiv_id}"]`);
   if (analysisBtn) {
@@ -475,6 +481,205 @@ function downloadTextFile(filename, content, mimeType = "text/plain") {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+// Per-Paper Research Gaps Modal (clickable list -> Groq explanation)
+const paperGapsCache = new Map();
+const gapExplainCache = new Map();
+let currentGapsPaper = null;
+let currentGapMarkdown = "";
+let currentGapSlug = "research_gap";
+
+function showGapsListView() {
+  const listView = $("gapsListView");
+  const explainView = $("gapExplainView");
+  const copyBtn = $("copyGapMdBtn");
+  const dlBtn = $("downloadGapMdBtn");
+  if (listView) listView.hidden = false;
+  if (explainView) explainView.hidden = true;
+  if (copyBtn) copyBtn.hidden = true;
+  if (dlBtn) dlBtn.hidden = true;
+}
+
+async function openPaperGapsModal(paper) {
+  if (!paper) return;
+  currentGapsPaper = paper;
+  const modal = $("gapsModal");
+  const tag = $("gapsModalTag");
+  const titleEl = $("gapsModalTitle");
+  const loading = $("gapsModalLoading");
+  const loadingText = $("gapsLoadingText");
+  const listView = $("gapsListView");
+  const explainView = $("gapExplainView");
+  const banner = $("gapsSourceBanner");
+  const listContainer = $("gapsListContainer");
+
+  if (tag) tag.textContent = `RESEARCH GAPS • arXiv:${paper.arxiv_id}`;
+  if (titleEl) titleEl.textContent = paper.title;
+  if (explainView) explainView.hidden = true;
+  if ($("copyGapMdBtn")) $("copyGapMdBtn").hidden = true;
+  if ($("downloadGapMdBtn")) $("downloadGapMdBtn").hidden = true;
+  if (listContainer) listContainer.innerHTML = "";
+  if (banner) banner.hidden = true;
+  if (listView) listView.hidden = true;
+  if (loadingText) loadingText.textContent = "Identifying research gaps in this paper...";
+  if (loading) loading.hidden = false;
+  if (modal) modal.hidden = false;
+
+  let data = paperGapsCache.get(paper.arxiv_id);
+  if (!data) {
+    try {
+      const res = await fetch(`${API_BASE}/api/papers/${encodeURIComponent(paper.arxiv_id)}/research-gaps`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: paper.title || "",
+          abstract: paper.abstract || "",
+          domain_tags: paper.domain_tags || [],
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Server error (${res.status})`);
+      }
+      data = await res.json();
+      paperGapsCache.set(paper.arxiv_id, data);
+    } catch (err) {
+      if (loading) loading.hidden = true;
+      if (listView) listView.hidden = false;
+      if (banner) {
+        banner.className = "gap-source-banner fallback";
+        banner.hidden = false;
+        banner.textContent = `Could not load research gaps: ${err.message}`;
+      }
+      return;
+    }
+  }
+
+  if (loading) loading.hidden = true;
+  if (listView) listView.hidden = false;
+
+  if (banner) {
+    if (data.source === "groq") {
+      banner.className = "gap-source-banner groq";
+      banner.textContent = `⚡ Extracted live from this paper using Groq (${data.model || "LLM"}). Click any gap for a full Groq explanation.`;
+    } else {
+      banner.className = "gap-source-banner fallback";
+      banner.textContent = data.warning || "Preview gaps shown — configure GROQ_API_KEY in Vercel Environment Variables for live Groq gap extraction and explanations.";
+    }
+    banner.hidden = false;
+  }
+
+  const gaps = Array.isArray(data.gaps) ? data.gaps : [];
+  if (gaps.length === 0) {
+    listContainer.innerHTML = `<p style="color:var(--muted);">No research gaps could be extracted for this paper.</p>`;
+    return;
+  }
+
+  listContainer.innerHTML = "";
+  gaps.forEach((gap, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gap-item-card";
+    btn.innerHTML = `
+      <div class="gap-item-top">
+        <div class="gap-item-badges">
+          <span class="gap-num-badge">Gap ${idx + 1}</span>
+          <span class="gap-cat-pill">${escapeHtml(gap.category || "Open Challenge")}</span>
+        </div>
+        <span class="gap-explain-hint">Explain with Groq ✦</span>
+      </div>
+      <h3 class="gap-item-title">${escapeHtml(gap.title)}</h3>
+      <p class="gap-item-summary">${escapeHtml(gap.short_summary)}</p>
+    `;
+    btn.addEventListener("click", () => openGapExplanation(paper, gap));
+    listContainer.appendChild(btn);
+  });
+}
+
+async function openGapExplanation(paper, gap) {
+  if (!paper || !gap) return;
+  const listView = $("gapsListView");
+  const explainView = $("gapExplainView");
+  const explainLoading = $("gapExplainLoading");
+  const explainContent = $("gapExplainContent");
+  const explainHeading = $("gapExplainHeading");
+  const explainBadge = $("gapExplainBadge");
+  const copyBtn = $("copyGapMdBtn");
+  const dlBtn = $("downloadGapMdBtn");
+
+  if (listView) listView.hidden = true;
+  if (explainView) explainView.hidden = false;
+  if (explainHeading) explainHeading.textContent = gap.title;
+  if (explainContent) explainContent.innerHTML = "";
+  if (copyBtn) copyBtn.hidden = true;
+  if (dlBtn) dlBtn.hidden = true;
+  if (explainBadge) explainBadge.textContent = "Explained by Groq AI";
+  if (explainLoading) explainLoading.hidden = false;
+
+  const cacheKey = `${paper.arxiv_id}::${gap.title}`;
+  currentGapSlug = `${paper.arxiv_id}_${gap.title}`.replace(/[^a-zA-Z0-9]/g, "_").toLowerCase().slice(0, 40);
+
+  try {
+    let data = gapExplainCache.get(cacheKey);
+    if (!data) {
+      const res = await fetch(`${API_BASE}/api/papers/${encodeURIComponent(paper.arxiv_id)}/research-gaps/explain`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: paper.title || "",
+          abstract: paper.abstract || "",
+          domain_tags: paper.domain_tags || [],
+          gap_title: gap.title,
+          gap_summary: gap.short_summary || "",
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Server error (${res.status})`);
+      }
+      data = await res.json();
+      gapExplainCache.set(cacheKey, data);
+    }
+
+    if (explainLoading) explainLoading.hidden = true;
+    currentGapMarkdown = `# ${gap.title}\n\n**Paper:** ${paper.title} ([arXiv:${paper.arxiv_id}](https://arxiv.org/abs/${paper.arxiv_id}))\n\n${data.explanation}`;
+    if (explainBadge && data.model) {
+      explainBadge.textContent = `⚡ Groq • ${data.model}`;
+    }
+    if (explainContent) {
+      explainContent.innerHTML = renderMarkdown(data.explanation);
+      if (Array.isArray(data.cited_paper_ids) && data.cited_paper_ids.length > 0) {
+        const auditDiv = document.createElement("div");
+        auditDiv.style.marginTop = "20px";
+        auditDiv.style.padding = "12px 14px";
+        auditDiv.style.background = "#F4F6FC";
+        auditDiv.style.borderRadius = "10px";
+        const pills = data.cited_paper_ids
+          .map((id) => `<a class="modal-citation-badge" href="https://arxiv.org/abs/${id}" target="_blank" rel="noopener">arXiv:${id} ↗</a> `)
+          .join("");
+        auditDiv.innerHTML = `
+          <h4 style="margin:0 0 6px; font-size:12px; font-weight:800;">VERIFIED CITATIONS</h4>
+          <div>${pills}</div>
+        `;
+        explainContent.appendChild(auditDiv);
+      }
+    }
+    if (copyBtn) copyBtn.hidden = false;
+    if (dlBtn) dlBtn.hidden = false;
+  } catch (err) {
+    if (explainLoading) explainLoading.hidden = true;
+    if (explainBadge) explainBadge.textContent = "Groq Required";
+    if (explainContent) {
+      explainContent.innerHTML = `
+        <div style="padding:16px; background:#FFF3E8; border:1px solid #FED7AA; border-radius:10px; color:#9A3412;">
+          <strong>Groq Explanation Unavailable</strong>
+          <p style="margin:6px 0 0;">${escapeHtml(err.message)}</p>
+          <p style="margin:8px 0 0; font-size:12px;">Add your <code>GROQ_API_KEY</code> in <strong>Vercel → journal-lab → Settings → Environment Variables</strong> (and redeploy) to enable live Groq AI explanations.</p>
+        </div>
+      `;
+    }
+  }
 }
 
 // Active AI report state
@@ -1093,6 +1298,27 @@ document.addEventListener("DOMContentLoaded", () => {
   $("closeFigureModalBtn").addEventListener("click", () => ($("figureModal").hidden = true));
   $("explainFigureBtn").addEventListener("click", handleExplainFigure);
 
+  if ($("closeGapsModalBtn")) {
+    $("closeGapsModalBtn").addEventListener("click", () => ($("gapsModal").hidden = true));
+  }
+  if ($("backToGapsListBtn")) {
+    $("backToGapsListBtn").addEventListener("click", showGapsListView);
+  }
+  if ($("copyGapMdBtn")) {
+    $("copyGapMdBtn").addEventListener("click", async () => {
+      if (!currentGapMarkdown) return;
+      await navigator.clipboard.writeText(currentGapMarkdown);
+      showToast("Gap explanation copied as Markdown!");
+    });
+  }
+  if ($("downloadGapMdBtn")) {
+    $("downloadGapMdBtn").addEventListener("click", () => {
+      if (!currentGapMarkdown) return;
+      downloadTextFile(`journallab_gap_${currentGapSlug}.md`, currentGapMarkdown, "text/markdown");
+      showToast("Downloaded gap explanation (.md)!");
+    });
+  }
+
   $("savedToggleBtn").addEventListener("click", toggleSavedDrawer);
   $("closeSavedBtn").addEventListener("click", () => ($("savedDrawer").hidden = true));
   $("clearAllSavedBtn").addEventListener("click", clearAllSaved);
@@ -1136,6 +1362,18 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("figureModal").addEventListener("click", (e) => {
     if (e.target === $("figureModal")) $("figureModal").hidden = true;
+  });
+  if ($("gapsModal")) {
+    $("gapsModal").addEventListener("click", (e) => {
+      if (e.target === $("gapsModal")) $("gapsModal").hidden = true;
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if ($("gapsModal") && !$("gapsModal").hidden) $("gapsModal").hidden = true;
+      if ($("aiModal") && !$("aiModal").hidden) $("aiModal").hidden = true;
+      if ($("figureModal") && !$("figureModal").hidden) $("figureModal").hidden = true;
+    }
   });
 
   // Fast High-Performance Tactile Ripple on Interactive Buttons

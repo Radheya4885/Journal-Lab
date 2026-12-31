@@ -21,6 +21,10 @@ from backend.schemas import (
     GapAnalysisRequest,
     GapAnalysisResponse,
     HealthResponse,
+    PaperGapExplainRequest,
+    PaperGapExplainResponse,
+    PaperGapListRequest,
+    PaperGapListResponse,
     PaperMetadata,
     RecommendationResponse,
     SearchRequest,
@@ -288,6 +292,61 @@ def explain_paper_figure(arxiv_id: str, req: FigureExplainRequest) -> Dict[str, 
     """Provide a multimodal vision explanation for the paper's extracted figure."""
     explanation = figure_service.explain_figure(arxiv_id, req.title, req.abstract)
     return {"arxiv_id": arxiv_id, "explanation": explanation}
+
+
+@app.post("/api/papers/{arxiv_id}/research-gaps", response_model=PaperGapListResponse, tags=["AI Research"])
+def get_paper_research_gaps(arxiv_id: str, req: PaperGapListRequest) -> PaperGapListResponse:
+    """Extract a clickable list of specific research gaps for a single paper (Groq with preview fallback)."""
+    _ensure_ready()
+    title = req.title or ""
+    abstract = req.abstract or ""
+    domain_tags = req.domain_tags or []
+    if (not title or not abstract) and retriever.is_ready:
+        paper = retriever.get_paper(arxiv_id)
+        if paper is not None:
+            title = title or paper.title
+            abstract = abstract or paper.abstract
+            domain_tags = domain_tags or paper.domain_tags
+    if not title and not abstract:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Paper '{arxiv_id}' was not found and no title/abstract was supplied.",
+        )
+    return rag_service.extract_paper_gaps(
+        arxiv_id=arxiv_id,
+        title=title,
+        abstract=abstract,
+        domain_tags=domain_tags,
+    )
+
+
+@app.post("/api/papers/{arxiv_id}/research-gaps/explain", response_model=PaperGapExplainResponse, tags=["AI Research"])
+def explain_paper_research_gap(arxiv_id: str, req: PaperGapExplainRequest) -> PaperGapExplainResponse:
+    """Use Groq AI to explain a selected research gap from a specific paper."""
+    _ensure_ready()
+    title = req.title or ""
+    abstract = req.abstract or ""
+    domain_tags = req.domain_tags or []
+    if (not title or not abstract) and retriever.is_ready:
+        paper = retriever.get_paper(arxiv_id)
+        if paper is not None:
+            title = title or paper.title
+            abstract = abstract or paper.abstract
+            domain_tags = domain_tags or paper.domain_tags
+    try:
+        return rag_service.explain_paper_gap(
+            arxiv_id=arxiv_id,
+            title=title,
+            abstract=abstract,
+            gap_title=req.gap_title,
+            gap_summary=req.gap_summary,
+            domain_tags=domain_tags,
+        )
+    except ValueError as val_err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
+    except Exception as exc:
+        logger.exception("Paper gap explanation error for %s: %s", arxiv_id, exc)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 # --- Frontend Direct Delivery Routes ---

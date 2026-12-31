@@ -90,3 +90,42 @@ class FigureResponse(BaseModel):
     fetch_mode: str
     paper_url: str
     explanation: Optional[str] = None
+
+
+class PaperGapItem(BaseModel):
+    id: int
+    title: str
+    category: str = "Open Challenge"
+    short_summary: str
+
+
+class PaperGapListRequest(BaseModel):
+    title: Optional[str] = None
+    abstract: Optional[str] = None
+    domain_tags: list[str] = Field(default_factory=list)
+
+
+class PaperGapListResponse(BaseModel):
+    arxiv_id: str
+    title: str
+    gaps: list[PaperGapItem]
+    source: str  # "groq" or "fallback"
+    model: Optional[str] = None
+    warning: Optional[str] = None
+
+
+class PaperGapExplainRequest(BaseModel):
+    title: Optional[str] = None
+    abstract: Optional[str] = None
+    domain_tags: list[str] = Field(default_factory=list)
+    gap_title: str = Field(..., min_length=1)
+    gap_summary: str = Field(default="")
+
+
+class PaperGapExplainResponse(BaseModel):
+    arxiv_id: str
+    gap_title: str
+    explanation: str
+    source: str = "groq"
+    model: str
+    cited_paper_ids: list[str] = Field(default_factory=list)

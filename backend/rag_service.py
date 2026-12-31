@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -9,6 +10,9 @@ from backend.schemas import (
     CounterEvidenceResponse,
     ExperimentPlanResponse,
     GapAnalysisResponse,
+    PaperGapExplainResponse,
+    PaperGapItem,
+    PaperGapListResponse,
 )
 
 logger = logging.getLogger("journallab.rag")
@@ -424,6 +428,338 @@ Generate a complete, reproducible 10-section experimental research plan:
         for chunk in stream:
             if chunk.choices and chunk.choices[0].delta.content:
                 yield chunk.choices[0].delta.content
+
+    def _fallback_paper_gaps(self, title: str, abstract: str) -> List[PaperGapItem]:
+        """Return domain-aware heuristic research gaps when GROQ_API_KEY is not configured."""
+        text = f"{title} {abstract}".lower()
+        if any(k in text for k in ("rag", "retrieval", "hallucination", "search", "grounding")):
+            return [
+                PaperGapItem(
+                    id=1,
+                    title="Handling Contradictory Retrieved Evidence",
+                    category="Evidence Reliability",
+                    short_summary="Detecting and resolving conflicts when retrieved passages disagree instead of blending them into unsupported answers.",
+                ),
+                PaperGapItem(
+                    id=2,
+                    title="Multi-Hop Reasoning Across Separate Papers",
+                    category="Retrieval Depth",
+                    short_summary="Connecting clues spread across multiple documents beyond single-shot keyword or dense passage matching.",
+                ),
+                PaperGapItem(
+                    id=3,
+                    title="Calibrated Abstention Under Missing Context",
+                    category="Uncertainty",
+                    short_summary="Knowing when retrieved evidence is insufficient and admitting uncertainty rather than hallucinating confidently.",
+                ),
+                PaperGapItem(
+                    id=4,
+                    title="Cross-Domain Generalization & Latency Trade-offs",
+                    category="Evaluation",
+                    short_summary="Evaluating retrieval quality and end-to-end latency on noisy, out-of-domain real-world corpora.",
+                ),
+            ]
+        if any(k in text for k in ("vision", "image", "visual", "multimodal", "diffusion", "segmentation", "video")):
+            return [
+                PaperGapItem(
+                    id=1,
+                    title="Fine-Grained Spatial & Compositional Understanding",
+                    category="Spatial Reasoning",
+                    short_summary="Preserving exact relative positions and structural relationships rather than coarse object presence.",
+                ),
+                PaperGapItem(
+                    id=2,
+                    title="Robustness to Low-Resolution & Noisy Inputs",
+                    category="Robustness",
+                    short_summary="Maintaining accuracy on compressed, degraded, or real-world captures outside curated benchmarks.",
+                ),
+                PaperGapItem(
+                    id=3,
+                    title="Compute & Memory Efficiency at Inference",
+                    category="Efficiency",
+                    short_summary="Reducing high GPU and memory overhead so smaller labs and edge devices can reproduce results.",
+                ),
+                PaperGapItem(
+                    id=4,
+                    title="Interpretable Failure Mode Analysis",
+                    category="Explainability",
+                    short_summary="Diagnosing specific edge cases where the visual representation makes confident mispredictions.",
+                ),
+            ]
+        if any(k in text for k in ("transformer", "attention", "language model", "llm", "prompt", "reasoning")):
+            return [
+                PaperGapItem(
+                    id=1,
+                    title="Long-Context Attention Degradation",
+                    category="Context Scaling",
+                    short_summary="Preventing key equations, tables, or facts buried in the middle of long inputs from being ignored.",
+                ),
+                PaperGapItem(
+                    id=2,
+                    title="Calibrated Uncertainty & Hallucination Control",
+                    category="Reliability",
+                    short_summary="Ensuring the model expresses doubt when evidence is ambiguous instead of generating confident guesses.",
+                ),
+                PaperGapItem(
+                    id=3,
+                    title="Out-of-Distribution Generalization",
+                    category="Generalization",
+                    short_summary="Testing whether benchmark gains hold up on noisy, evolving, or shifted real-world tasks.",
+                ),
+                PaperGapItem(
+                    id=4,
+                    title="Compute Cost & Reproducibility Barrier",
+                    category="Efficiency",
+                    short_summary="Evaluating distilled or quantized variants to lower hardware barriers while retaining accuracy.",
+                ),
+            ]
+        return [
+            PaperGapItem(
+                id=1,
+                title="Out-of-Distribution Real-World Generalization",
+                category="Generalization",
+                short_summary="Validating whether reported benchmark gains transfer cleanly to messy, uncurated real-world datasets.",
+            ),
+            PaperGapItem(
+                id=2,
+                title="Compute Footprint & Reproducibility",
+                category="Efficiency",
+                short_summary="Reducing training or inference resource requirements so results are reproducible on modest hardware.",
+            ),
+            PaperGapItem(
+                id=3,
+                title="Failure Mode Explainability & Boundaries",
+                category="Explainability",
+                short_summary="Characterizing specific edge cases and operating conditions where the method breaks down.",
+            ),
+            PaperGapItem(
+                id=4,
+                title="Stronger Baselines & Ablation Coverage",
+                category="Methodology",
+                short_summary="Isolating which design components drive gains against simpler, modern baselines.",
+            ),
+        ]
+
+    @staticmethod
+    def _parse_json_object(raw_text: str) -> Dict[str, Any]:
+        """Parse JSON object from LLM output, stripping optional markdown code fences."""
+        text = (raw_text or "").strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```(?:json)?\s*", "", text)
+            text = re.sub(r"\s*```$", "", text)
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            text = text[start : end + 1]
+        return json.loads(text)
+
+    def _get_related_context(self, arxiv_id: str, title: str, abstract: str, top_k: int = 4) -> List[Any]:
+        """Fetch top related papers from local corpus to ground gap explanations."""
+        if not retriever.is_ready:
+            return []
+        try:
+            query = arxiv_id if arxiv_id in retriever.id_to_index else f"{title}. {abstract[:300]}"
+            res = retriever.search(query, domain="Auto", top_k=top_k)
+            return [p for p in res.get("results", []) if p.arxiv_id != arxiv_id][:top_k]
+        except Exception as exc:
+            logger.debug("Related context lookup skipped for %s: %s", arxiv_id, exc)
+            return []
+
+    def extract_paper_gaps(
+        self,
+        arxiv_id: str,
+        title: str,
+        abstract: str,
+        domain_tags: Optional[List[str]] = None,
+    ) -> PaperGapListResponse:
+        """Return 4 specific, clickable research gaps for a single paper using Groq (with clean fallback)."""
+        clean_title = (title or f"arXiv:{arxiv_id}").strip()
+        clean_abstract = (abstract or "").strip()
+        domains_str = ", ".join(domain_tags or []) or "Computer Science"
+
+        api_key = settings.GROQ_API_KEY or os.environ.get("GROQ_API_KEY", "")
+        if not api_key:
+            return PaperGapListResponse(
+                arxiv_id=arxiv_id,
+                title=clean_title,
+                gaps=self._fallback_paper_gaps(clean_title, clean_abstract),
+                source="fallback",
+                warning="GROQ_API_KEY is not configured on the server yet. Showing domain-based preview gaps — add GROQ_API_KEY in Vercel Environment Variables to generate paper-specific gaps and live Groq explanations.",
+            )
+
+        related = self._get_related_context(arxiv_id, clean_title, clean_abstract, top_k=3)
+        related_text = "\n".join(
+            f"- [arXiv:{p.arxiv_id}] {p.title}" for p in related
+        ) or "None available."
+
+        prompt = f"""Analyze this single research paper and identify exactly 4 specific, concrete research gaps, open limitations, or follow-up opportunities grounded in its title and abstract.
+
+PAPER:
+arXiv ID: {arxiv_id}
+Title: {clean_title}
+Domains: {domains_str}
+Abstract: {clean_abstract}
+
+RELATED PAPERS IN CORPUS (for context only):
+{related_text}
+
+Return STRICT JSON matching this schema (no extra prose):
+{{
+  "gaps": [
+    {{
+      "id": 1,
+      "title": "Short specific gap title (5-9 words)",
+      "category": "1-2 word category (e.g. Evaluation, Robustness, Scalability, Theory, Grounding)",
+      "short_summary": "One plain, easy-to-understand sentence explaining what is missing or untested."
+    }}
+  ]
+}}
+
+Rules:
+- Base every gap on this specific paper's topic, method, and abstract boundaries.
+- Do not fabricate experimental numbers or claim novelty beyond what the abstract states.
+- Keep titles concise and clickable."""
+
+        try:
+            client = self.get_client()
+            response = client.chat.completions.create(
+                model=settings.GROQ_RAG_MODEL,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": "You are JournalLab's research gap extractor. Return valid JSON only with 4 grounded research gaps.",
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.25,
+                max_completion_tokens=700,
+                response_format={"type": "json_object"},
+            )
+            raw = response.choices[0].message.content or "{}"
+            parsed = self._parse_json_object(raw)
+            raw_gaps = parsed.get("gaps", [])
+            gaps: List[PaperGapItem] = []
+            for idx, item in enumerate(raw_gaps[:5], start=1):
+                if not isinstance(item, dict):
+                    continue
+                g_title = str(item.get("title", "")).strip()
+                g_summary = str(item.get("short_summary", "")).strip()
+                if not g_title or not g_summary:
+                    continue
+                gaps.append(
+                    PaperGapItem(
+                        id=int(item.get("id") or idx),
+                        title=g_title,
+                        category=str(item.get("category") or "Open Challenge").strip(),
+                        short_summary=g_summary,
+                    )
+                )
+            if not gaps:
+                raise ValueError("Groq returned empty gaps list.")
+            return PaperGapListResponse(
+                arxiv_id=arxiv_id,
+                title=clean_title,
+                gaps=gaps,
+                source="groq",
+                model=settings.GROQ_RAG_MODEL,
+            )
+        except Exception as exc:
+            logger.warning("Groq paper gap extraction failed for %s: %s", arxiv_id, exc)
+            return PaperGapListResponse(
+                arxiv_id=arxiv_id,
+                title=clean_title,
+                gaps=self._fallback_paper_gaps(clean_title, clean_abstract),
+                source="fallback",
+                warning=f"Could not reach Groq right now ({exc}). Showing preview gaps instead.",
+            )
+
+    def explain_paper_gap(
+        self,
+        arxiv_id: str,
+        title: str,
+        abstract: str,
+        gap_title: str,
+        gap_summary: str = "",
+        domain_tags: Optional[List[str]] = None,
+    ) -> PaperGapExplainResponse:
+        """Use Groq to clearly explain a single selected research gap from a paper."""
+        client = self.get_client()
+        clean_title = (title or f"arXiv:{arxiv_id}").strip()
+        clean_abstract = (abstract or "").strip()
+        domains_str = ", ".join(domain_tags or []) or "Computer Science"
+
+        related = self._get_related_context(arxiv_id, clean_title, clean_abstract, top_k=4)
+        related_blocks = "\n\n".join(
+            f"[arXiv:{p.arxiv_id}]\nTitle: {p.title}\nAbstract: {p.abstract[:450]}"
+            for p in related
+        ) or "No additional corpus papers retrieved."
+
+        valid_ids: Set[str] = {arxiv_id} | {p.arxiv_id for p in related}
+
+        prompt = f"""You are JournalLab's AI research mentor. A researcher clicked on a specific research gap from the paper below and wants a crystal-clear, easy-to-understand explanation.
+
+PRIMARY PAPER:
+[arXiv:{arxiv_id}]
+Title: {clean_title}
+Domains: {domains_str}
+Abstract: {clean_abstract}
+
+SELECTED RESEARCH GAP:
+Title: {gap_title}
+Summary: {gap_summary or "Explain this open challenge in the context of the paper."}
+
+RELATED LITERATURE (for grounding only):
+{related_blocks}
+
+Write a clear, beginner-friendly yet scientifically rigorous explanation using these exact Markdown sections:
+
+### What Is Missing (In Simple Terms)
+Explain this gap in 2-3 plain, everyday sentences anyone can understand.
+
+### Why This Gap Matters
+Explain the real-world or scientific consequence of leaving this unsolved.
+
+### Connection to This Paper & Related Work
+Cite [arXiv:{arxiv_id}] and only exact [arXiv:ID] values from the related literature above if relevant. Clearly distinguish what the abstract states vs. what is inferred as an open opportunity.
+
+### Concrete Research Question
+Give 1 sharp, testable research question a student or researcher could investigate.
+
+### Simple Experiment Idea
+Describe a practical, step-by-step experiment (dataset/setup, baseline, metric) to test this gap.
+
+### Feasibility & Expected Impact
+Briefly note rough difficulty (Low / Medium / High), compute needs, and potential payoff.
+
+RULES:
+- Only cite exact [arXiv:ID] identifiers present above.
+- Do not fabricate results or claim a problem has never been studied.
+- Keep the tone clear, concise, and helpful."""
+
+        response = client.chat.completions.create(
+            model=settings.GROQ_RAG_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are JournalLab, an expert research paper mentor who explains research gaps clearly and honestly without fabricating citations.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.2,
+            max_completion_tokens=900,
+        )
+
+        explanation = response.choices[0].message.content or "No explanation generated."
+        cited_ids = set(re.findall(r"arXiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?", explanation, flags=re.IGNORECASE))
+
+        return PaperGapExplainResponse(
+            arxiv_id=arxiv_id,
+            gap_title=gap_title,
+            explanation=explanation,
+            source="groq",
+            model=settings.GROQ_RAG_MODEL,
+            cited_paper_ids=sorted(cited_ids & valid_ids),
+        )
 
 
 rag_service = GroqRAGService()
