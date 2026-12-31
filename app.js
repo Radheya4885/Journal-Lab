@@ -765,6 +765,119 @@ async function openGapExplanation(paper, gap) {
   }
 }
 
+// Lucia AI Research Paper Companion Chat
+let luciaHistory = [];
+let luciaPinnedPaper = null;
+let luciaBusy = false;
+
+function appendLuciaMessage(role, content, contextPapers = []) {
+  const container = $("luciaMessages");
+  if (!container) return null;
+  const bubble = document.createElement("div");
+  bubble.className = `lucia-msg ${role}`;
+  const label = role === "user" ? "You" : "Lucia";
+  const bodyHtml = role === "user" ? `<p style="margin:0;">${escapeHtml(content).replace(/\n/g, "<br>")}</p>` : renderMarkdown(content);
+
+  let sourcesHtml = "";
+  if (role === "assistant" && Array.isArray(contextPapers) && contextPapers.length > 0) {
+    const chips = contextPapers
+      .map((cp) => `<a class="lucia-source-chip" href="${escapeHtml(cp.url || "#")}" target="_blank" rel="noopener" title="${escapeHtml(cp.title || cp.label)}">${escapeHtml(cp.label)}</a>`)
+      .join("");
+    sourcesHtml = `<div class="lucia-sources"><span class="lucia-sources-label">Sources:</span>${chips}</div>`;
+  }
+
+  bubble.innerHTML = `<div class="lucia-msg-label">${label}</div>${bodyHtml}${sourcesHtml}`;
+  container.appendChild(bubble);
+  container.scrollTop = container.scrollHeight;
+  return bubble;
+}
+
+function resetLuciaChat() {
+  luciaHistory = [];
+  const container = $("luciaMessages");
+  if (container) container.innerHTML = "";
+  const starters = $("luciaStarters");
+  if (starters) starters.hidden = false;
+  const welcome = luciaPinnedPaper
+    ? `Hi! I'm **Lucia**. I have **${luciaPinnedPaper.title}** loaded — ask me to summarize it, explain any part simply, spot research gaps, or plan an experiment.`
+    : `Hi! I'm **Lucia**, your research paper companion. Ask me about any topic, compare methods, or paste an arXiv ID like **2006.07909** and we'll discuss it together!`;
+  appendLuciaMessage("assistant", welcome);
+}
+
+function openLuciaModal(paper = null) {
+  luciaPinnedPaper = paper || null;
+  const modal = $("luciaModal");
+  if (modal) modal.hidden = false;
+  if (luciaHistory.length === 0 || paper) {
+    resetLuciaChat();
+  }
+  const input = $("luciaInput");
+  if (input) setTimeout(() => input.focus(), 60);
+}
+
+async function sendLuciaMessage(text) {
+  const msg = String(text || "").trim();
+  if (!msg || luciaBusy) return;
+  const input = $("luciaInput");
+  const sendBtn = $("luciaSendBtn");
+  const container = $("luciaMessages");
+  const starters = $("luciaStarters");
+  const useOpenAlex = Boolean($("luciaUseOpenAlex") && $("luciaUseOpenAlex").checked);
+
+  if (starters) starters.hidden = true;
+  if (input) input.value = "";
+  appendLuciaMessage("user", msg);
+  luciaHistory.push({ role: "user", content: msg });
+
+  luciaBusy = true;
+  if (sendBtn) sendBtn.disabled = true;
+
+  const typingBubble = document.createElement("div");
+  typingBubble.className = "lucia-msg assistant";
+  typingBubble.innerHTML = `<div class="lucia-msg-label">Lucia</div><div class="lucia-typing" aria-label="Lucia is thinking"><span></span><span></span><span></span></div>`;
+  if (container) {
+    container.appendChild(typingBubble);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  try {
+    const payload = {
+      messages: luciaHistory.slice(-12),
+      use_openalex: useOpenAlex,
+    };
+    if (luciaPinnedPaper) {
+      payload.paper_context = {
+        arxiv_id: luciaPinnedPaper.arxiv_id,
+        title: luciaPinnedPaper.title || "",
+        abstract: luciaPinnedPaper.abstract || "",
+        domain_tags: luciaPinnedPaper.domain_tags || [],
+        source: luciaPinnedPaper.source || "local",
+      };
+    }
+
+    const res = await fetch(`${API_BASE}/api/lucia/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Server error (${res.status})`);
+    }
+    const data = await res.json();
+    typingBubble.remove();
+    appendLuciaMessage("assistant", data.reply, data.context_papers || []);
+    luciaHistory.push({ role: "assistant", content: data.reply });
+  } catch (err) {
+    typingBubble.remove();
+    appendLuciaMessage("assistant", `Sorry, I ran into an issue: ${err.message}`);
+  } finally {
+    luciaBusy = false;
+    if (sendBtn) sendBtn.disabled = false;
+    if (input) input.focus();
+  }
+}
+
 // Active AI report state
 let currentAiReportMarkdown = "";
 
@@ -1411,6 +1524,32 @@ document.addEventListener("DOMContentLoaded", () => {
   if ($("closeGapsModalBtn")) {
     $("closeGapsModalBtn").addEventListener("click", () => ($("gapsModal").hidden = true));
   }
+  if ($("openLuciaTryBtn")) {
+    $("openLuciaTryBtn").addEventListener("click", () => openLuciaModal(null));
+  }
+  if ($("closeLuciaModalBtn")) {
+    $("closeLuciaModalBtn").addEventListener("click", () => ($("luciaModal").hidden = true));
+  }
+  if ($("luciaClearBtn")) {
+    $("luciaClearBtn").addEventListener("click", resetLuciaChat);
+  }
+  if ($("luciaForm")) {
+    $("luciaForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendLuciaMessage($("luciaInput") ? $("luciaInput").value : "");
+    });
+  }
+  if ($("luciaInput")) {
+    $("luciaInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendLuciaMessage($("luciaInput").value);
+      }
+    });
+  }
+  document.querySelectorAll("[data-lucia-prompt]").forEach((btn) => {
+    btn.addEventListener("click", () => sendLuciaMessage(btn.dataset.luciaPrompt));
+  });
   if ($("backToGapsListBtn")) {
     $("backToGapsListBtn").addEventListener("click", showGapsListView);
   }
@@ -1478,8 +1617,14 @@ document.addEventListener("DOMContentLoaded", () => {
       if (e.target === $("gapsModal")) $("gapsModal").hidden = true;
     });
   }
+  if ($("luciaModal")) {
+    $("luciaModal").addEventListener("click", (e) => {
+      if (e.target === $("luciaModal")) $("luciaModal").hidden = true;
+    });
+  }
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if ($("luciaModal") && !$("luciaModal").hidden) $("luciaModal").hidden = true;
       if ($("gapsModal") && !$("gapsModal").hidden) $("gapsModal").hidden = true;
       if ($("aiModal") && !$("aiModal").hidden) $("aiModal").hidden = true;
       if ($("figureModal") && !$("figureModal").hidden) $("figureModal").hidden = true;

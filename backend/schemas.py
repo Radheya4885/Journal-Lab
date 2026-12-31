@@ -136,3 +136,36 @@ class PaperGapExplainResponse(BaseModel):
     source: str = "groq"
     model: str
     cited_paper_ids: list[str] = Field(default_factory=list)
+
+
+class LuciaMessage(BaseModel):
+    role: str = Field(..., pattern="^(user|assistant)$")
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
+class LuciaPaperContext(BaseModel):
+    arxiv_id: str
+    title: str
+    abstract: str = ""
+    domain_tags: list[str] = Field(default_factory=list)
+    source: str = "local"
+
+
+class LuciaChatRequest(BaseModel):
+    messages: list[LuciaMessage] = Field(..., min_length=1, max_length=24)
+    paper_context: Optional[LuciaPaperContext] = None
+    use_openalex: bool = False
+
+
+class LuciaSourceChip(BaseModel):
+    id: str
+    label: str
+    title: str
+    url: str
+
+
+class LuciaChatResponse(BaseModel):
+    reply: str
+    model: str
+    cited_paper_ids: list[str] = Field(default_factory=list)
+    context_papers: list[LuciaSourceChip] = Field(default_factory=list)

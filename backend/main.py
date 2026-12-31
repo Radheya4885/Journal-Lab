@@ -23,6 +23,8 @@ from backend.schemas import (
     GapAnalysisRequest,
     GapAnalysisResponse,
     HealthResponse,
+    LuciaChatRequest,
+    LuciaChatResponse,
     PaperGapExplainRequest,
     PaperGapExplainResponse,
     PaperGapListRequest,
@@ -382,6 +384,23 @@ def explain_paper_research_gap(arxiv_id: str, req: PaperGapExplainRequest) -> Pa
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
     except Exception as exc:
         logger.exception("Paper gap explanation error for %s: %s", arxiv_id, exc)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+
+
+@app.post("/api/lucia/chat", response_model=LuciaChatResponse, tags=["AI Research"])
+def lucia_chat(req: LuciaChatRequest) -> LuciaChatResponse:
+    """Multi-turn research paper chat assistant (Lucia) powered by Groq + hybrid retrieval."""
+    _ensure_ready()
+    try:
+        return rag_service.chat_with_lucia(
+            messages=req.messages,
+            paper_context=req.paper_context,
+            use_openalex=req.use_openalex,
+        )
+    except ValueError as val_err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
+    except Exception as exc:
+        logger.exception("Lucia chat error: %s", exc)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 

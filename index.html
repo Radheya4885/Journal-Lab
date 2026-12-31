@@ -102,6 +102,9 @@
 
       <div class="quick-searches" aria-label="Example searches">
         <span>Try:</span>
+        <button type="button" class="query-chip lucia-try-chip" id="openLuciaTryBtn" title="Discuss any research paper with Lucia AI">
+          <span class="lucia-sparkle" aria-hidden="true">✦</span> Chat with Lucia
+        </button>
         <button type="button" class="query-chip" data-query="RAG hallucination">RAG hallucination</button>
         <button type="button" class="query-chip" data-query="long-document summarization">Long-document
           summarization</button>
@@ -340,6 +343,39 @@
           <div class="modal-content" id="gapExplainContent"></div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Lucia AI Research Paper Companion Chat Modal -->
+  <div class="modal-backdrop" id="luciaModal" hidden role="dialog" aria-modal="true" aria-labelledby="luciaModalTitle">
+    <div class="modal-card modal-lg lucia-modal-card">
+      <div class="modal-header lucia-modal-header">
+        <div class="lucia-header-id">
+          <div class="lucia-avatar" aria-hidden="true">L</div>
+          <div>
+            <h2 class="modal-title" id="luciaModalTitle">Lucia</h2>
+            <p class="lucia-subtitle">AI Research Paper Companion • Grounded in arXiv &amp; OpenAlex</p>
+          </div>
+        </div>
+        <div class="lucia-header-actions">
+          <label class="lucia-source-toggle" title="Toggle grounding between local 4,900 arXiv index and live OpenAlex search">
+            <input type="checkbox" id="luciaUseOpenAlex" />
+            <span>OpenAlex Live</span>
+          </label>
+          <button type="button" class="secondary-btn btn-sm" id="luciaClearBtn">Clear</button>
+          <button type="button" class="modal-close" id="closeLuciaModalBtn" aria-label="Close Lucia chat">&times;</button>
+        </div>
+      </div>
+      <div class="lucia-messages" id="luciaMessages" aria-live="polite"></div>
+      <div class="lucia-starters" id="luciaStarters">
+        <button type="button" class="lucia-starter-chip" data-lucia-prompt="Compare RAG hallucination mitigation methods in the indexed papers">Compare RAG hallucination methods</button>
+        <button type="button" class="lucia-starter-chip" data-lucia-prompt="Explain arXiv:2006.07909 in simple terms">Explain arXiv:2006.07909 simply</button>
+        <button type="button" class="lucia-starter-chip" data-lucia-prompt="Help me pick a strong, feasible research gap for a student paper on LLMs">Find a feasible research gap</button>
+      </div>
+      <form class="lucia-input-bar" id="luciaForm">
+        <textarea id="luciaInput" rows="1" placeholder="Ask Lucia about any paper, paste an arXiv ID (e.g. 2006.07909), or discuss an idea..." maxlength="2000"></textarea>
+        <button type="submit" class="search-button lucia-send-btn" id="luciaSendBtn">Send ↗</button>
+      </form>
     </div>
   </div>
 

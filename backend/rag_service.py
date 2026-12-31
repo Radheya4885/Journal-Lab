@@ -10,6 +10,10 @@ from backend.schemas import (
     CounterEvidenceResponse,
     ExperimentPlanResponse,
     GapAnalysisResponse,
+    LuciaChatResponse,
+    LuciaMessage,
+    LuciaPaperContext,
+    LuciaSourceChip,
     PaperGapExplainResponse,
     PaperGapItem,
     PaperGapListResponse,
@@ -808,6 +812,127 @@ RULES:
             source="groq",
             model=settings.GROQ_RAG_MODEL,
             cited_paper_ids=sorted(cited_ids & valid_ids),
+        )
+
+    def chat_with_lucia(
+        self,
+        messages: List[LuciaMessage],
+        paper_context: Optional[LuciaPaperContext] = None,
+        use_openalex: bool = False,
+    ) -> LuciaChatResponse:
+        """Multi-turn research paper discussion assistant (Lucia) grounded in local arXiv or OpenAlex papers."""
+        client = self.get_client()
+        recent_messages = messages[-12:]
+        latest_user_msg = next(
+            (m.content.strip() for m in reversed(recent_messages) if m.role == "user"),
+            "",
+        )
+
+        context_items: List[Dict[str, str]] = []
+        valid_ids: Set[str] = set()
+
+        def _add_item(pid: str, title: str, abstract: str, url: str) -> None:
+            if not pid or pid in valid_ids:
+                return
+            is_arx = self._is_arxiv_id(pid)
+            label = f"arXiv:{pid}" if is_arx else f"OpenAlex:{pid}"
+            context_items.append({
+                "id": pid,
+                "label": label,
+                "title": (title or pid).strip(),
+                "abstract": (abstract or "").strip()[:550],
+                "url": url,
+            })
+            valid_ids.add(pid)
+
+        # 1. Pinned paper context (if provided)
+        if paper_context is not None:
+            pid = paper_context.arxiv_id.strip()
+            is_arx = self._is_arxiv_id(pid)
+            url = f"https://arxiv.org/abs/{pid}" if is_arx else f"https://openalex.org/{pid}"
+            _add_item(pid, paper_context.title, paper_context.abstract, url)
+
+        # 2. Detect explicit arXiv ID mentioned in latest message
+        id_match = re.search(r"\d{4}\.\d{4,5}(?:v\d+)?", latest_user_msg)
+        if id_match and retriever.is_ready:
+            mentioned_id = id_match.group(0)
+            p = retriever.get_paper(mentioned_id)
+            if p is not None:
+                _add_item(p.arxiv_id, p.title, p.abstract, p.url or f"https://arxiv.org/abs/{p.arxiv_id}")
+
+        # 3. Retrieve relevant supporting papers from selected provider
+        search_seed = latest_user_msg
+        if paper_context is not None and len(search_seed) < 40:
+            search_seed = f"{paper_context.title} {search_seed}"
+
+        if search_seed:
+            if use_openalex:
+                try:
+                    from backend.openalex_service import search_openalex_papers
+                    oa_res = search_openalex_papers(query=search_seed[:160], top_k=4)
+                    for p in oa_res.get("results", []):
+                        pid = str(p.openalex_id or p.arxiv_id).strip()
+                        _add_item(pid, p.title, p.abstract, p.url or f"https://openalex.org/{pid}")
+                        if len(context_items) >= 4:
+                            break
+                except Exception as exc:
+                    logger.debug("Lucia OpenAlex lookup skipped: %s", exc)
+            elif retriever.is_ready:
+                try:
+                    res = retriever.search(search_seed[:300], domain="Auto", top_k=4)
+                    for p in res.get("results", []):
+                        _add_item(p.arxiv_id, p.title, p.abstract, p.url or f"https://arxiv.org/abs/{p.arxiv_id}")
+                        if len(context_items) >= 4:
+                            break
+                except Exception as exc:
+                    logger.debug("Lucia local retrieval skipped: %s", exc)
+
+        evidence_text = "\n\n".join(
+            f"[{c['label']}]\nTitle: {c['title']}\nAbstract: {c['abstract']}"
+            for c in context_items
+        ) or "No specific papers retrieved for this turn."
+
+        system_prompt = f"""You are Lucia, JournalLab's warm, sharp, and honest AI research paper companion.
+You help researchers, students, and builders understand papers, compare methods, spot research gaps, debug experimental designs, and brainstorm strong next steps.
+
+RETRIEVED RESEARCH CONTEXT:
+<papers>
+{evidence_text}
+</papers>
+
+GUIDELINES:
+- Be concise, clear, and conversational — use short paragraphs and clean bullets when helpful.
+- Ground paper-specific claims strictly in the retrieved abstracts above.
+- When referencing a paper from the context above, cite it with its exact identifier in brackets: [arXiv:ID] or [OpenAlex:W...].
+- Never invent citations, paper titles, or experimental results.
+- If the user asks a general conceptual question, answer helpfully and tie it back to relevant papers above if they fit."""
+
+        llm_messages = [{"role": "system", "content": system_prompt}]
+        for m in recent_messages:
+            llm_messages.append({"role": m.role, "content": m.content})
+
+        response = client.chat.completions.create(
+            model=settings.GROQ_RAG_MODEL,
+            messages=llm_messages,
+            temperature=0.35,
+            max_completion_tokens=750,
+        )
+
+        reply = response.choices[0].message.content or "I could not generate a response right now. Please try again."
+        cited_arxiv = set(re.findall(r"arXiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?", reply, flags=re.IGNORECASE))
+        cited_oa = set(re.findall(r"OpenAlex:\s*(W\d+)", reply, flags=re.IGNORECASE))
+        cited_ids = sorted((cited_arxiv | cited_oa) & valid_ids)
+
+        chips = [
+            LuciaSourceChip(id=c["id"], label=c["label"], title=c["title"], url=c["url"])
+            for c in context_items[:4]
+        ]
+
+        return LuciaChatResponse(
+            reply=reply,
+            model=settings.GROQ_RAG_MODEL,
+            cited_paper_ids=cited_ids,
+            context_papers=chips,
         )
 
 
