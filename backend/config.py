@@ -7,18 +7,29 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
+IS_VERCEL = bool(os.getenv("VERCEL"))
+
+
 class Settings(BaseSettings):
     PROJECT_NAME: str = "JournalLab"
     VERSION: str = "1.0.0"
     API_PREFIX: str = "/api"
     BASE_DIR: Path = BASE_DIR
+    IS_VERCEL: bool = IS_VERCEL
 
     # Data and artifact paths
     DATA_PATH: Path = BASE_DIR / "data" / "arxiv_papers_enriched_semantic_scholar_v1.csv"
     MODELS_DIR: Path = BASE_DIR / "models"
     FIGURES_DIR: Path = BASE_DIR / "data" / "paper_figures"
+    CACHE_FIGURES_DIR: Path = Path("/tmp/journallab_paper_figures") if IS_VERCEL else (BASE_DIR / "data" / "paper_figures")
 
-    # Artifact filenames in models/
+    # Compact pickle-free artifact filenames in models/ (primary for Vercel & low-RAM hosts)
+    CATALOG_LITE_PATH: Path = MODELS_DIR / "paper_catalog.json.gz"
+    TFIDF_VOCAB_LITE_PATH: Path = MODELS_DIR / "tfidf_vocab.json.gz"
+    TFIDF_CSR_LITE_PATH: Path = MODELS_DIR / "tfidf_matrix_csr.npz"
+    SEMANTIC_EMBEDDINGS_FP16_PATH: Path = MODELS_DIR / "semantic_embeddings_fp16.npz"
+
+    # Legacy artifact filenames in models/ (used by offline build_index.py & fallbacks)
     TFIDF_VECTORIZER_PATH: Path = MODELS_DIR / "tfidf_vectorizer.joblib"
     TFIDF_MATRIX_PATH: Path = MODELS_DIR / "tfidf_matrix.npz"
     SEMANTIC_EMBEDDINGS_PATH: Path = MODELS_DIR / "semantic_embeddings.npz"
@@ -30,15 +41,23 @@ class Settings(BaseSettings):
     RRF_K: int = 60
     TFIDF_MAX_FEATURES: int = 150_000
 
+    # Semantic encoding strategy:
+    # - Defaults to zero-RAM-overhead mode (exact precomputed embeddings for arXiv IDs,
+    #   HF Inference API if HF_TOKEN is set, or Pseudo-Relevance Feedback in MiniLM space).
+    # - Set USE_LOCAL_ENCODER=1 only on high-RAM machines with PyTorch & sentence-transformers.
+    USE_LOCAL_ENCODER: bool = os.getenv("USE_LOCAL_ENCODER", "0").lower() in ("1", "true", "yes")
+    HF_TOKEN: str = os.getenv("HF_TOKEN", "")
+
     # Optional Groq LLM integration
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
-    GROQ_RAG_MODEL: str = os.getenv("GROQ_RAG_MODEL", "qwen/qwen3.8-27b")
-    GROQ_VISION_MODEL: str = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
+    GROQ_RAG_MODEL: str = os.getenv("GROQ_RAG_MODEL", "llama-3.3-70b-versatile")
+    GROQ_VISION_MODEL: str = os.getenv("GROQ_VISION_MODEL", "llama-3.2-11b-vision-preview")
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
 
 settings = Settings()

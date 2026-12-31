@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{data/artifacts/**,data/*.csv,Colab notebook/**,reports/**,scripts/**,tests/**,models/*.joblib,models/tfidf_matrix.npz,models/semantic_embeddings.npz,models/relevance_net.pt,models/relevance_scaler.joblib}"
+    }
+  }
+}

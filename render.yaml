@@ -6,3 +6,6 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeploy: true
+    envVars:
+      - key: USE_LOCAL_ENCODER
+        value: "0"
