@@ -1,0 +1,218 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 700" width="1180" height="700" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="50%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5465FF"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="emeraldGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#818CF8"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399"/>
+    </marker>
+    <marker id="arrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#A78BFA"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FBBF24"/>
+    </marker>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="108%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1180" height="700" rx="18" fill="url(#bgGrad)"/>
+  <rect x="1" y="1" width="1178" height="698" rx="17" fill="none" stroke="#1E293B" stroke-width="2"/>
+
+  <!-- Subtle Grid Dots -->
+  <g fill="#1E293B" opacity="0.65">
+    <circle cx="40" cy="40" r="1.5"/><circle cx="120" cy="40" r="1.5"/><circle cx="200" cy="40" r="1.5"/><circle cx="280" cy="40" r="1.5"/>
+    <circle cx="900" cy="40" r="1.5"/><circle cx="980" cy="40" r="1.5"/><circle cx="1060" cy="40" r="1.5"/><circle cx="1140" cy="40" r="1.5"/>
+  </g>
+
+  <!-- Header -->
+  <rect x="34" y="24" width="44" height="44" rx="12" fill="url(#brandGrad)"/>
+  <rect x="45" y="47" width="6" height="12" rx="2" fill="#FFFFFF"/>
+  <rect x="53" y="38" width="6" height="21" rx="2" fill="#FFFFFF"/>
+  <rect x="61" y="43" width="6" height="16" rx="2" fill="#FFFFFF"/>
+  <text x="92" y="45" fill="#F8FAFC" font-size="22" font-weight="800">JournalLab System Architecture</text>
+  <text x="92" y="65" fill="#94A3B8" font-size="13">Serverless Hybrid Retrieval • Live OpenAlex Federation • Groq RAG &amp; Lucia Voice Companion</text>
+  <rect x="970" y="32" width="176" height="28" rx="14" fill="#1E293B" stroke="#334155"/>
+  <circle cx="986" cy="46" r="4" fill="#10B981"/>
+  <text x="998" y="50" fill="#E2E8F0" font-size="11.5" font-weight="600">journal-lab.vercel.app</text>
+
+  <!-- LAYER 1: Client Layer -->
+  <rect x="34" y="92" width="1112" height="92" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.2"/>
+  <text x="52" y="113" fill="#818CF8" font-size="11" font-weight="700" letter-spacing="1.2">1. CLIENT &amp; PRESENTATION LAYER (ZERO BUILD STEP)</text>
+
+  <g filter="url(#shadow)">
+    <rect x="52" y="124" width="275" height="48" rx="10" fill="#1E293B" stroke="#5465FF" stroke-width="1.4"/>
+    <text x="189" y="145" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">Browser SPA + WebGL Wave</text>
+    <text x="189" y="162" text-anchor="middle" fill="#94A3B8" font-size="11">index.html • styles.css • app.js • gradient-wave-bg.js</text>
+
+    <rect x="345" y="124" width="190" height="48" rx="10" fill="#1E293B" stroke="#475569"/>
+    <text x="440" y="145" text-anchor="middle" fill="#E2E8F0" font-size="12.5" font-weight="700">Dual Search UI</text>
+    <text x="440" y="162" text-anchor="middle" fill="#94A3B8" font-size="11">Local arXiv ↔ OpenAlex OA</text>
+
+    <rect x="553" y="124" width="190" height="48" rx="10" fill="#1E293B" stroke="#7C3AED"/>
+    <text x="648" y="145" text-anchor="middle" fill="#E2E8F0" font-size="12.5" font-weight="700">Research Gaps Modal</text>
+    <text x="648" y="162" text-anchor="middle" fill="#94A3B8" font-size="11">4 clickable gaps → Groq explain</text>
+
+    <rect x="761" y="124" width="190" height="48" rx="10" fill="#1E293B" stroke="#7C3AED"/>
+    <text x="856" y="145" text-anchor="middle" fill="#E2E8F0" font-size="12.5" font-weight="700">Lucia AI Companion</text>
+    <text x="856" y="162" text-anchor="middle" fill="#94A3B8" font-size="11">Chat • Mic • ElevenLabs Voice</text>
+
+    <rect x="969" y="124" width="159" height="48" rx="10" fill="#1E293B" stroke="#475569"/>
+    <text x="1048" y="145" text-anchor="middle" fill="#E2E8F0" font-size="12.5" font-weight="700">Client Storage</text>
+    <text x="1048" y="162" text-anchor="middle" fill="#94A3B8" font-size="11">Saved Papers • BibTeX • Cache</text>
+  </g>
+
+  <!-- Arrows Layer 1 -> Layer 2 -->
+  <line x1="250" y1="184" x2="250" y2="212" stroke="#818CF8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <text x="260" y="203" fill="#A5B4FC" font-size="10.5" font-weight="600">Static Assets</text>
+  <line x1="690" y1="184" x2="690" y2="212" stroke="#818CF8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <text x="700" y="203" fill="#A5B4FC" font-size="10.5" font-weight="600">HTTPS JSON / MP3 (/api/*)</text>
+
+  <!-- LAYER 2: Vercel Edge & FastAPI Layer -->
+  <rect x="34" y="216" width="1112" height="84" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.2"/>
+  <text x="52" y="237" fill="#34D399" font-size="11" font-weight="700" letter-spacing="1.2">2. VERCEL EDGE NETWORK &amp; SERVERLESS API LAYER</text>
+
+  <g filter="url(#shadow)">
+    <rect x="52" y="246" width="380" height="42" rx="10" fill="#1E293B" stroke="#10B981" stroke-width="1.3"/>
+    <text x="242" y="264" text-anchor="middle" fill="#F8FAFC" font-size="12.5" font-weight="700">Vercel Global Edge CDN Cache</text>
+    <text x="242" y="280" text-anchor="middle" fill="#6EE7B7" font-size="10.5">Static UI • /api/domains • /api/papers/{id}/figures (s-maxage=86400)</text>
+
+    <rect x="456" y="246" width="672" height="42" rx="10" fill="url(#brandGrad)"/>
+    <text x="792" y="264" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="800">FastAPI Serverless Function — api/index.py → backend/main.py (Python 3.12)</text>
+    <text x="792" y="280" text-anchor="middle" fill="#E0E7FF" font-size="10.5">GZipMiddleware • CORS • Lazy Cold-Start Loader (~0.37 s) • 36 MB Build Cache • Zero PyTorch</text>
+  </g>
+
+  <!-- Arrows Layer 2 -> Layer 3 (5 Columns) -->
+  <line x1="160" y1="300" x2="160" y2="332" stroke="#818CF8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <line x1="395" y1="300" x2="395" y2="332" stroke="#34D399" stroke-width="2" marker-end="url(#arrowGreen)"/>
+  <line x1="600" y1="300" x2="600" y2="332" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrowAmber)"/>
+  <line x1="815" y1="300" x2="815" y2="332" stroke="#A78BFA" stroke-width="2" marker-end="url(#arrowViolet)"/>
+  <line x1="1040" y1="300" x2="1040" y2="332" stroke="#A78BFA" stroke-width="2" marker-end="url(#arrowViolet)"/>
+
+  <!-- LAYER 3: Core Services -->
+  <rect x="34" y="336" width="1112" height="206" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.2"/>
+  <text x="52" y="357" fill="#FBBF24" font-size="11" font-weight="700" letter-spacing="1.2">3. CORE BACKEND ENGINES &amp; AI / DATA PIPELINES</text>
+
+  <!-- Service 1: Lite Hybrid Retrieval -->
+  <g filter="url(#shadow)">
+    <rect x="52" y="368" width="228" height="158" rx="12" fill="#1E293B" stroke="#5465FF" stroke-width="1.4"/>
+    <rect x="52" y="368" width="228" height="30" rx="12" fill="#312E81"/>
+    <rect x="52" y="386" width="228" height="12" fill="#312E81"/>
+    <text x="166" y="388" text-anchor="middle" fill="#E0E7FF" font-size="12" font-weight="700">Lite Hybrid Retrieval</text>
+    <text x="66" y="416" fill="#CBD5E1" font-size="11">• backend/retrieval.py</text>
+    <text x="66" y="434" fill="#CBD5E1" font-size="11">• 4,900 arXiv + S2 papers</text>
+    <text x="66" y="452" fill="#93C5FD" font-size="11">• Pure-NumPy CSR TF-IDF</text>
+    <text x="66" y="468" fill="#94A3B8" font-size="10">  (69,302 terms, 3.48 MB)</text>
+    <text x="66" y="486" fill="#C4B5FD" font-size="11">• fp16 MiniLM 384-d emb</text>
+    <text x="66" y="502" fill="#94A3B8" font-size="10">  (3.49 MB) → RRF (k=60)</text>
+    <text x="66" y="518" fill="#6EE7B7" font-size="10" font-weight="600">Total: 10.39 MB pickle-free</text>
+  </g>
+
+  <!-- Service 2: OpenAlex Live -->
+  <g filter="url(#shadow)">
+    <rect x="294" y="368" width="194" height="158" rx="12" fill="#1E293B" stroke="#10B981" stroke-width="1.3"/>
+    <rect x="294" y="368" width="194" height="30" rx="12" fill="#064E3B"/>
+    <rect x="294" y="386" width="194" height="12" fill="#064E3B"/>
+    <text x="391" y="388" text-anchor="middle" fill="#D1FAE5" font-size="12" font-weight="700">OpenAlex Live</text>
+    <text x="308" y="416" fill="#CBD5E1" font-size="11">• openalex_service.py</text>
+    <text x="308" y="434" fill="#CBD5E1" font-size="11">• 250M+ Open Access</text>
+    <text x="308" y="452" fill="#6EE7B7" font-size="11">• Inverted-index decoder</text>
+    <text x="308" y="470" fill="#CBD5E1" font-size="11">• OA PDFs, DOI, cites</text>
+    <text x="308" y="488" fill="#CBD5E1" font-size="11">• arXiv ID auto-link</text>
+    <text x="308" y="508" fill="#94A3B8" font-size="10">Keep-alive + 5m TTL cache</text>
+  </g>
+
+  <!-- Service 3: Figure Pipeline -->
+  <g filter="url(#shadow)">
+    <rect x="502" y="368" width="196" height="158" rx="12" fill="#1E293B" stroke="#F59E0B" stroke-width="1.3"/>
+    <rect x="502" y="368" width="196" height="30" rx="12" fill="#78350F"/>
+    <rect x="502" y="386" width="196" height="12" fill="#78350F"/>
+    <text x="600" y="388" text-anchor="middle" fill="#FEF3C7" font-size="12" font-weight="700">Figure Extraction</text>
+    <text x="516" y="416" fill="#CBD5E1" font-size="11">• figure_service.py</text>
+    <text x="516" y="434" fill="#FCD34D" font-size="11">• Parallel HTML5 + HF</text>
+    <text x="516" y="452" fill="#CBD5E1" font-size="11">• Source tarball fallback</text>
+    <text x="516" y="470" fill="#CBD5E1" font-size="11">• Strict size/icon filter</text>
+    <text x="516" y="488" fill="#CBD5E1" font-size="11">• WebP compression</text>
+    <text x="516" y="508" fill="#94A3B8" font-size="10">~11–101 KB • /tmp cache</text>
+  </g>
+
+  <!-- Service 4: Groq RAG + Gaps + Lucia -->
+  <g filter="url(#shadow)">
+    <rect x="712" y="368" width="212" height="158" rx="12" fill="#1E293B" stroke="#8B5CF6" stroke-width="1.4"/>
+    <rect x="712" y="368" width="212" height="30" rx="12" fill="#4C1D95"/>
+    <rect x="712" y="386" width="212" height="12" fill="#4C1D95"/>
+    <text x="818" y="388" text-anchor="middle" fill="#EDE9FE" font-size="12" font-weight="700">Groq RAG &amp; Lucia AI</text>
+    <text x="726" y="416" fill="#CBD5E1" font-size="11">• rag_service.py</text>
+    <text x="726" y="434" fill="#DDD6FE" font-size="11">• qwen/qwen3.8-27b</text>
+    <text x="726" y="450" fill="#94A3B8" font-size="10">  (429 fallback → gpt-oss-20b)</text>
+    <text x="726" y="468" fill="#CBD5E1" font-size="11">• 4-gap JSON + deep explain</text>
+    <text x="726" y="486" fill="#CBD5E1" font-size="11">• Full abstract (2,000 chars)</text>
+    <text x="726" y="504" fill="#6EE7B7" font-size="10" font-weight="600">Citation regex verification</text>
+    <text x="726" y="519" fill="#94A3B8" font-size="10">max_tokens ≤ 850 (OTPM safe)</text>
+  </g>
+
+  <!-- Service 5: Web Search + Voice -->
+  <g filter="url(#shadow)">
+    <rect x="938" y="368" width="190" height="158" rx="12" fill="#1E293B" stroke="#EC4899" stroke-width="1.3"/>
+    <rect x="938" y="368" width="190" height="30" rx="12" fill="#831843"/>
+    <rect x="938" y="386" width="190" height="12" fill="#831843"/>
+    <text x="1033" y="388" text-anchor="middle" fill="#FCE7F3" font-size="12" font-weight="700">Web Search &amp; Voice</text>
+    <text x="952" y="416" fill="#CBD5E1" font-size="11">• web_search_service.py</text>
+    <text x="952" y="434" fill="#F9A8D4" font-size="11">• Wikipedia + DDG IA</text>
+    <text x="952" y="450" fill="#94A3B8" font-size="10">  (opt. Google/Tavily keys)</text>
+    <text x="952" y="470" fill="#CBD5E1" font-size="11">• /api/lucia/tts</text>
+    <text x="952" y="488" fill="#F9A8D4" font-size="11">• ElevenLabs Flash v2.5</text>
+    <text x="952" y="508" fill="#94A3B8" font-size="10">Browser TTS fallback</text>
+  </g>
+
+  <!-- LAYER 4: External APIs & Offline ML Pipeline -->
+  <rect x="34" y="566" width="1112" height="106" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.2"/>
+  <text x="52" y="587" fill="#94A3B8" font-size="11" font-weight="700" letter-spacing="1.2">4. EXTERNAL PROVIDERS &amp; OFFLINE ML / INDEXING PIPELINE</text>
+
+  <!-- Arrows Layer 3 -> Layer 4 -->
+  <line x1="166" y1="526" x2="166" y2="594" stroke="#818CF8" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arrowBlue)"/>
+  <line x1="391" y1="526" x2="391" y2="594" stroke="#34D399" stroke-width="1.6" marker-end="url(#arrowGreen)"/>
+  <line x1="600" y1="526" x2="600" y2="594" stroke="#FBBF24" stroke-width="1.6" marker-end="url(#arrowAmber)"/>
+  <line x1="818" y1="526" x2="818" y2="594" stroke="#A78BFA" stroke-width="1.6" marker-end="url(#arrowViolet)"/>
+  <line x1="1033" y1="526" x2="1033" y2="594" stroke="#A78BFA" stroke-width="1.6" marker-end="url(#arrowViolet)"/>
+
+  <rect x="52" y="598" width="228" height="56" rx="9" fill="#1E293B" stroke="#334155"/>
+  <text x="166" y="618" text-anchor="middle" fill="#E2E8F0" font-size="11.5" font-weight="700">Offline ML Pipeline</text>
+  <text x="166" y="633" text-anchor="middle" fill="#94A3B8" font-size="10">build_index.py → export_lite_artifacts.py</text>
+  <text x="166" y="646" text-anchor="middle" fill="#64748B" font-size="9.5">SPECTER2 • Cross-Encoder • RelevanceFFNN</text>
+
+  <rect x="294" y="598" width="194" height="56" rx="9" fill="#1E293B" stroke="#334155"/>
+  <text x="391" y="620" text-anchor="middle" fill="#E2E8F0" font-size="11.5" font-weight="700">OpenAlex API</text>
+  <text x="391" y="637" text-anchor="middle" fill="#94A3B8" font-size="10">api.openalex.org/works</text>
+
+  <rect x="502" y="598" width="196" height="56" rx="9" fill="#1E293B" stroke="#334155"/>
+  <text x="600" y="620" text-anchor="middle" fill="#E2E8F0" font-size="11.5" font-weight="700">arXiv &amp; HF Papers</text>
+  <text x="600" y="637" text-anchor="middle" fill="#94A3B8" font-size="10">Atom API • HTML5 • Source</text>
+
+  <rect x="712" y="598" width="212" height="56" rx="9" fill="#1E293B" stroke="#334155"/>
+  <text x="818" y="620" text-anchor="middle" fill="#E2E8F0" font-size="11.5" font-weight="700">Groq Cloud LLM API</text>
+  <text x="818" y="637" text-anchor="middle" fill="#94A3B8" font-size="10">api.groq.com (JSON + Chat)</text>
+
+  <rect x="938" y="598" width="190" height="56" rx="9" fill="#1E293B" stroke="#334155"/>
+  <text x="1033" y="620" text-anchor="middle" fill="#E2E8F0" font-size="11.5" font-weight="700">ElevenLabs &amp; Web APIs</text>
+  <text x="1033" y="637" text-anchor="middle" fill="#94A3B8" font-size="10">TTS MP3 • Wiki • DDG IA</text>
+</svg>

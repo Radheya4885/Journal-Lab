@@ -5,6 +5,7 @@
 __pycache__
 *.pyc
 Colab notebook
+docs
 reports
 tests
 scripts

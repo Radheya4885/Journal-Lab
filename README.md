@@ -31,10 +31,15 @@
 
 ## System Architecture
 
+![JournalLab System Architecture](docs/system-architecture.svg)
+
+<details>
+<summary>View editable Mermaid source</summary>
+
 ```mermaid
 flowchart TB
-    U["Browser UI (HTML / CSS / JS + WebGL Wave)"] -->|"Static CDN"| VCDN["Vercel Edge Network"]
-    U -->|"/api/*"| API["FastAPI Serverless Function (api/index.py, Python 3.12)"]
+    U["Browser UI (HTML, CSS, JS, WebGL Wave)"] -->|"Static Assets"| VCDN["Vercel Edge Network"]
+    U -->|"HTTPS JSON and MP3"| API["FastAPI Serverless (api/index.py, Python 3.12)"]
 
     API --> RET["Lite Retrieval Engine (10.39 MB, Zero PyTorch)"]
     RET --> TFIDF["Pure-NumPy CSR TF-IDF (69,302 terms)"]
@@ -43,14 +48,16 @@ flowchart TB
     EMB --> RRF
 
     API --> OA["OpenAlex Live Service (250M+ OA Works)"]
-    API --> WEB["Web Search Service (Wikipedia + DDG / Optional Serper & Tavily)"]
-    API --> FIG["Parallel Figure Service (HTML5 + HF + Source + WebP + CDN Cache)"]
+    API --> WEB["Web Search Service (Wikipedia, DDG, optional Serper/Tavily)"]
+    API --> FIG["Parallel Figure Service (HTML5, HF, Source, WebP, CDN Cache)"]
     API --> RAG["Groq RAG Service (qwen/qwen3.8-27b, fallback gpt-oss-20b)"]
-    API --> TTS["ElevenLabs TTS (eleven_flash_v2_5 -> audio/mpeg)"]
+    API --> TTS["ElevenLabs TTS (eleven_flash_v2_5)"]
 
-    RAG -->|"Verified [arXiv:ID] & [OpenAlex:W...] Citations"| U
-    TTS -->|"Spoken Reply"| U
+    RAG -->|"Verified arXiv and OpenAlex Citations"| U
+    TTS -->|"Spoken Reply MP3"| U
 ```
+
+</details>
 
 ### Why the Serverless Lite Engine Matters
 The original backend lazy-loaded PyTorch + `sentence-transformers/all-MiniLM-L6-v2` on the first `/api/recommend` call, which exceeded Render Free's **512 MB RAM** limit (`502 Bad Gateway` → `503 Server Unavailable`) and exceeded Vercel's serverless bundle limit.
