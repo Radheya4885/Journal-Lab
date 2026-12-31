@@ -774,6 +774,8 @@ let luciaCurrentSpeakBtn = null;
 let luciaRecognition = null;
 let luciaIsRecording = false;
 let luciaNotifiedFallback = false;
+let luciaElevenLabsUnavailable = false;
+window.__luciaUtterance = null;
 
 function stopLuciaSpeech() {
   if (luciaCurrentAudio) {
@@ -781,7 +783,8 @@ function stopLuciaSpeech() {
     luciaCurrentAudio.src = "";
     luciaCurrentAudio = null;
   }
-  if ("speechSynthesis" in window) {
+  window.__luciaUtterance = null;
+  if ("speechSynthesis" in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
     window.speechSynthesis.cancel();
   }
   if (luciaCurrentSpeakBtn) {
@@ -802,31 +805,96 @@ function stripTextForSpeech(text) {
     .trim();
 }
 
+function splitSpeechChunks(text, maxLen = 220) {
+  const sentences = text.match(/[^.!?]+[.!?]*/g) || [text];
+  const chunks = [];
+  let buf = "";
+  for (const s of sentences) {
+    const trimmed = s.trim();
+    if (!trimmed) continue;
+    if ((buf + " " + trimmed).trim().length <= maxLen) {
+      buf = (buf + " " + trimmed).trim();
+    } else {
+      if (buf) chunks.push(buf);
+      buf = trimmed.slice(0, maxLen);
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
 function speakWithBrowserFallback(text, btn) {
   if (!("speechSynthesis" in window)) {
     showToast("Voice playback unavailable in this browser.");
+    stopLuciaSpeech();
     return;
   }
-  const clean = stripTextForSpeech(text).slice(0, 900);
-  const utter = new SpeechSynthesisUtterance(clean);
-  const voices = window.speechSynthesis.getVoices() || [];
-  const preferred = voices.find((v) => /female|samantha|zira|victoria|aria|jenny|ava/i.test(v.name));
-  if (preferred) utter.voice = preferred;
-  utter.rate = 1.02;
-  utter.onend = () => stopLuciaSpeech();
-  utter.onerror = () => stopLuciaSpeech();
-  if (btn) {
-    btn.classList.add("playing");
-    btn.textContent = "⏹ Stop";
-    luciaCurrentSpeakBtn = btn;
+  const clean = stripTextForSpeech(text).slice(0, 1000);
+  if (!clean) {
+    stopLuciaSpeech();
+    return;
   }
-  window.speechSynthesis.speak(utter);
+
+  const synth = window.speechSynthesis;
+  const wasActive = synth.speaking || synth.pending;
+  const runSpeak = () => {
+    const chunks = splitSpeechChunks(clean);
+    const voices = synth.getVoices() || [];
+    const preferred = voices.find((v) =>
+      /google uk english female|google us english|microsoft aria|microsoft jenny|microsoft zira|samantha|victoria|female/i.test(v.name)
+    );
+    let idx = 0;
+
+    if (btn) {
+      btn.classList.add("playing");
+      btn.textContent = "⏹ Stop";
+      luciaCurrentSpeakBtn = btn;
+    }
+
+    const speakNext = () => {
+      if (idx >= chunks.length || (btn && luciaCurrentSpeakBtn !== btn)) {
+        stopLuciaSpeech();
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(chunks[idx++]);
+      if (preferred) utter.voice = preferred;
+      utter.lang = (preferred && preferred.lang) || "en-US";
+      utter.rate = 1.02;
+      utter.volume = 1.0;
+      window.__luciaUtterance = utter; // Prevent Chrome GC cutting audio mid-sentence
+      utter.onend = () => speakNext();
+      utter.onerror = (e) => {
+        if (e.error !== "interrupted" && e.error !== "canceled") {
+          showToast(`Browser voice error: ${e.error}`);
+        }
+        stopLuciaSpeech();
+      };
+      synth.resume();
+      synth.speak(utter);
+    };
+
+    speakNext();
+  };
+
+  if (wasActive) {
+    synth.cancel();
+    setTimeout(runSpeak, 60);
+  } else {
+    runSpeak();
+  }
 }
 
 async function speakLuciaText(text, btn = null) {
   const wasSameBtn = btn && luciaCurrentSpeakBtn === btn;
   stopLuciaSpeech();
   if (wasSameBtn) return;
+
+  // Fast path: if ElevenLabs returned permission error in this session, speak immediately
+  // without losing browser user-gesture activation on an extra failed fetch
+  if (luciaElevenLabsUnavailable) {
+    speakWithBrowserFallback(text, btn);
+    return;
+  }
 
   if (btn) {
     btn.classList.add("playing");
@@ -859,11 +927,9 @@ async function speakLuciaText(text, btn = null) {
     };
     await audio.play();
   } catch (err) {
-    if (!luciaNotifiedFallback) {
-      luciaNotifiedFallback = true;
-      showToast("ElevenLabs voice permission needed — using browser voice fallback.");
+    if (btn && btn.textContent === "⏳ Loading...") {
+      showToast(`Voice fallback (${err.message})`);
     }
-    stopLuciaSpeech();
     speakWithBrowserFallback(text, btn);
   }
 }
